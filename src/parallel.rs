@@ -5,7 +5,6 @@
 pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<Option<R>> {
     let run = |item: &T| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(item))).ok();
 
-    #[cfg(not(target_arch = "wasm32"))]
     {
         use std::sync::Mutex;
         use std::sync::atomic::{AtomicUsize, Ordering};

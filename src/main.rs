@@ -108,6 +108,7 @@ enum ToArg {
     Epub,
     Json,
     Docx,
+    Pdf,
 }
 
 impl From<ToArg> for Format {
@@ -122,6 +123,7 @@ impl From<ToArg> for Format {
             ToArg::Epub => Format::MarkdownEpub,
             ToArg::Json => Format::MarkdownJsonAst,
             ToArg::Docx => Format::MarkdownDocx,
+            ToArg::Pdf => Format::MarkdownPdf,
         }
     }
 }

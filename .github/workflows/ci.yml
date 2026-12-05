@@ -16,6 +16,10 @@ jobs:
 
     steps:
     - uses: actions/checkout@v6.0.2
+    # markdown-pdf embeds system fonts; without a CJK-capable one, CJK glyphs
+    # cannot be rendered and test_cjk_text_round_trips fails.
+    - name: Install CJK fonts
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
     - name: Build
       run: cargo build --verbose
     - name: Run tests

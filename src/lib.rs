@@ -7,6 +7,3 @@ pub mod formats;
 pub mod parallel;
 #[cfg(feature = "query")]
 pub mod query;
-
-#[cfg(target_arch = "wasm32")]
-pub mod wasm;

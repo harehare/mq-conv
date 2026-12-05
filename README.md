@@ -21,7 +21,7 @@
 - [Many formats](https://conv.mqlang.org/book/guide/formats.html): documents, markup, spreadsheets, data, media, archives
 - [Built-in mq queries](https://conv.mqlang.org/book/guide/queries.html), [token budgeting](https://conv.mqlang.org/book/guide/tokens.html) and [page selection](https://conv.mqlang.org/book/guide/pages.html)
 - [Image extraction and OCR](https://conv.mqlang.org/book/guide/images-ocr.html), [Any input to docx, HTML, EPUB and more](https://conv.mqlang.org/book/guide/markdown-out.html)
-- Parallel conversion, per-format [feature flags](https://conv.mqlang.org/book/reference/features.html) and a [WebAssembly](https://conv.mqlang.org/book/reference/wasm.html) build
+- Parallel conversion and per-format [feature flags](https://conv.mqlang.org/book/reference/features.html)
 
 ## Installation
 
@@ -53,7 +53,7 @@ mq conv document.docx | mq -A 'section::section("Summary")'   # pipe into mq
 
 - [Quick Start](https://conv.mqlang.org/book/start/quickstart.html) and [Install](https://conv.mqlang.org/book/start/install.html)
 - [Guide](https://conv.mqlang.org/book/guide/): formats, queries, tokens, pages, images and OCR
-- [CLI](https://conv.mqlang.org/book/reference/cli.html), [feature flags](https://conv.mqlang.org/book/reference/features.html) and [WebAssembly](https://conv.mqlang.org/book/reference/wasm.html)
+- [CLI](https://conv.mqlang.org/book/reference/cli.html) and [feature flags](https://conv.mqlang.org/book/reference/features.html)
 
 ## License
 

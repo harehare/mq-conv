@@ -17,4 +17,3 @@
 - [How Conversion Works](https://conv.mqlang.org/book/guide/how-it-works.html): PDF and OOXML parsing
 - [CLI](https://conv.mqlang.org/book/reference/cli.html): all options
 - [Feature Flags](https://conv.mqlang.org/book/reference/features.html): per-format Cargo features
-- [WebAssembly](https://conv.mqlang.org/book/reference/wasm.html): browser builds

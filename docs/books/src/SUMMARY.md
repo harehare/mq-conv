@@ -16,4 +16,3 @@
 - [Reference](reference/index.md)
   - [CLI](reference/cli.md)
   - [Feature Flags](reference/features.md)
-  - [WebAssembly](reference/wasm.md)

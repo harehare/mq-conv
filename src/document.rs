@@ -430,8 +430,8 @@ fn render_table(rows: &[Vec<Vec<Inline>>]) -> String {
                 .map_or_else(String::new, |c| inlines(c, true));
             nodes.push(Node::TableCell(TableCell {
                 values: cell_values(&content),
-                column,
-                row,
+                column: column as u32,
+                row: row as u32,
                 position: None,
             }));
         }

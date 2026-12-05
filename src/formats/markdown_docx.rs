@@ -205,7 +205,7 @@ fn build_docx(markdown: &str) -> std::result::Result<Docx, Box<dyn std::error::E
                 prev_end_line = None;
                 in_table = true;
                 let text = extract_text(&cell.values);
-                table_data.push((cell.row, cell.column, text));
+                table_data.push((cell.row as usize, cell.column as usize, text));
                 continue;
             }
             Node::TableAlign(_) => {

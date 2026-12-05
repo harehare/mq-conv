@@ -157,7 +157,7 @@ fn write_latex(nodes: &[Node], writer: &mut dyn Write) -> std::io::Result<()> {
             Node::TableCell(cell) => {
                 close_list!();
                 let text = extract_text(&cell.values);
-                table_data.push((cell.row, cell.column, text));
+                table_data.push((cell.row as usize, cell.column as usize, text));
                 continue;
             }
             Node::TableAlign(_) => continue,

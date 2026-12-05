@@ -130,7 +130,7 @@ fn write_org(nodes: &[Node], writer: &mut dyn Write) -> std::io::Result<()> {
         match node {
             Node::TableCell(cell) => {
                 let text = extract_text(&cell.values);
-                table_data.push((cell.row, cell.column, text));
+                table_data.push((cell.row as usize, cell.column as usize, text));
                 continue;
             }
             Node::TableAlign(_) => continue,

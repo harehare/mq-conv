@@ -26,6 +26,8 @@ pub mod markdown_json_ast;
 pub mod markdown_latex;
 #[cfg(feature = "markdown_org")]
 pub mod markdown_org;
+#[cfg(feature = "markdown_pdf")]
+pub mod markdown_pdf;
 #[cfg(feature = "markdown_rst")]
 pub mod markdown_rst;
 #[cfg(feature = "markdown_text")]
@@ -188,6 +190,11 @@ pub fn get_converter(format: Format) -> crate::error::Result<Box<dyn Converter>>
         Format::MarkdownOrg => Ok(Box::new(markdown_org::MarkdownOrgConverter)),
         #[cfg(not(feature = "markdown_org"))]
         Format::MarkdownOrg => Err(crate::error::Error::FeatureDisabled("markdown-org".into())),
+
+        #[cfg(feature = "markdown_pdf")]
+        Format::MarkdownPdf => Ok(Box::new(markdown_pdf::MarkdownPdfConverter)),
+        #[cfg(not(feature = "markdown_pdf"))]
+        Format::MarkdownPdf => Err(crate::error::Error::FeatureDisabled("markdown-pdf".into())),
 
         #[cfg(feature = "markdown_epub_out")]
         Format::MarkdownEpub => Ok(Box::new(markdown_epub_out::MarkdownEpubConverter)),

@@ -53,6 +53,10 @@ struct Args {
     #[arg(long)]
     formulas: bool,
 
+    /// Stylesheet applied on top of the built-in one (with --to pdf)
+    #[arg(long, value_name = "FILE")]
+    css: Option<PathBuf>,
+
     /// Extract embedded images (PDF, DOCX, PPTX, ODT, ODP, IPYNB, EPUB, MOBI) into this directory and
     /// reference them from the Markdown. With several inputs each file gets
     /// its own sub-directory.
@@ -206,7 +210,15 @@ fn convert_bytes(
             "--pages is only valid for PDF, PowerPoint, ODP, Excel, EPUB and MOBI input"
         ));
     }
+    let css = args
+        .css
+        .as_ref()
+        .map(|path| {
+            fs::read_to_string(path).map_err(|e| miette::miette!("{}: {e}", path.display()))
+        })
+        .transpose()?;
     let options = ConvertOptions {
+        css,
         image_dir,
         image_link_dir,
         ocr_lang: Some(args.ocr_lang.clone()),
@@ -339,6 +351,9 @@ fn main() -> miette::Result<()> {
             "--max-tokens and --cursor work on a single input; got {} files",
             args.files.len()
         ));
+    }
+    if args.css.is_some() && !matches!(args.to, Some(ToArg::Pdf)) {
+        return Err(miette::miette!("--css is only valid with --to pdf"));
     }
     #[cfg(feature = "query")]
     if args.query.is_some() && args.to.is_some() {

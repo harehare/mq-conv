@@ -21,6 +21,8 @@ pub struct ConvertOptions {
     pub pages: Option<PageRanges>,
     /// List the formulas of spreadsheet cells besides their values.
     pub formulas: bool,
+    /// Extra stylesheet for PDF output, applied after the built-in one.
+    pub css: Option<String>,
 }
 
 impl ConvertOptions {

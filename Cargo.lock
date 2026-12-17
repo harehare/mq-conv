@@ -2510,9 +2510,9 @@ dependencies = [
 
 [[package]]
 name = "printpdf"
-version = "0.13.1"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "169747e0aaf33067fd203998bc2ea01cf4a1c85c40dd3785b2739d6b764f1037"
+checksum = "7b16dbac5d7798d9d93bba435424bf058181d69d5998386d968e49b4a42c9c0e"
 dependencies = [
  "allsorts-azul",
  "azul-core",

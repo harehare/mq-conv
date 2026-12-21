@@ -456,6 +456,7 @@ fn cell_values(content: &str) -> Vec<Node> {
             }));
         }
         nodes.push(Node::Text(Text {
+            escaped: false,
             value: line.to_string(),
             position: None,
         }));

@@ -38,6 +38,7 @@ markdown_latex = []
 markdown_org = []
 markdown_pdf = ["dep:printpdf"]
 markdown_rst = []
+rtf = ["dep:encoding_rs"]
 markdown_text = []
 mediawiki = []
 mobi = ["dep:mobi"]
@@ -55,7 +56,7 @@ word = ["dep:zip", "dep:quick-xml"]
 zip = ["dep:zip"]
 
 # Feature groups.
-documents = ["excel", "pdf", "powerpoint", "word", "epub", "mobi", "zip", "ipynb", "eml", "opendocument"]
+documents = ["excel", "pdf", "powerpoint", "word", "epub", "mobi", "zip", "ipynb", "eml", "opendocument", "rtf"]
 markup = ["rst", "org", "mediawiki", "asciidoc"]
 media = ["image", "audio", "video", "tar"]
 writers = [

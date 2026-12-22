@@ -10,6 +10,7 @@ use crate::formats::media::{
     MediaWriter, extract_related_images, parse_relationships, resolve_archive_path,
 };
 use crate::formats::xmlutil::entity_text;
+use crate::formats::zipguard;
 
 pub struct PowerPointConverter;
 
@@ -28,6 +29,7 @@ impl Converter for PowerPointConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
+        zipguard::check(input, "powerpoint")?;
         let cursor = Cursor::new(input);
         let mut archive = zip::ZipArchive::new(cursor).map_err(|e| Error::Conversion {
             format: "powerpoint",

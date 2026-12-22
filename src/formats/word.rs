@@ -9,6 +9,7 @@ use crate::document::{Block, Builder, Document, Inline, trim_inlines};
 use crate::error::{Error, Result};
 use crate::formats::media::{MediaWriter, extract_related_images, parse_relationships};
 use crate::formats::xmlutil::entity_text;
+use crate::formats::zipguard;
 
 pub struct WordConverter;
 
@@ -27,6 +28,7 @@ impl Converter for WordConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
+        zipguard::check(input, "word")?;
         let cursor = Cursor::new(input);
         let mut archive = zip::ZipArchive::new(cursor).map_err(|e| Error::Conversion {
             format: "word",

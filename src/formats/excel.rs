@@ -5,6 +5,7 @@ use calamine::{Data, Range, Reader, SheetVisible, open_workbook_auto_from_rs};
 use crate::converter::{ConvertOptions, Converter};
 use crate::document::{Block as DocBlock, Document, Inline};
 use crate::error::{Error, Result};
+use crate::formats::zipguard;
 
 pub struct ExcelConverter;
 
@@ -23,6 +24,7 @@ impl Converter for ExcelConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
+        zipguard::check(input, "excel")?;
         let cursor = Cursor::new(input);
         let mut workbook = open_workbook_auto_from_rs(cursor).map_err(|e| Error::Conversion {
             format: "excel",

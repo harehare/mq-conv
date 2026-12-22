@@ -7,6 +7,7 @@ use crate::converter::{ConvertOptions, Converter};
 use crate::document::{Block, Document};
 use crate::error::{Error, Result};
 use crate::formats::media::{MediaWriter, is_image_name, resolve_archive_path};
+use crate::formats::zipguard;
 
 pub struct EpubConverter;
 
@@ -26,6 +27,7 @@ impl Converter for EpubConverter {
         options: &ConvertOptions,
     ) -> Result<()> {
         let mut media = MediaWriter::from_options(options);
+        zipguard::check(input, "epub")?;
         let cursor = Cursor::new(input);
         let mut archive = zip::ZipArchive::new(cursor).map_err(|e| Error::Conversion {
             format: "epub",

@@ -26,6 +26,10 @@ The format is detected by extension and magic bytes. Override it with `--format`
 
 `--format` values: `excel`, `pdf`, `powerpoint`, `word`, `odt`, `odp`, `ipynb`, `eml`, `image`, `zip`, `epub`, `mobi`, `audio`, `sqlite`, `tar`, `video`, `ocr`, `markdown-docx`, `rst`, `org`, `mediawiki`, `asciidoc`.
 
+## Size limits
+
+ZIP-based inputs (Word, PowerPoint, Excel, ODS, ODT, ODP, EPUB) are rejected when one entry expands to more than 256 MiB, or all entries to more than 1 GiB.
+
 ## Notes, comments and tracked changes
 
 Word and OpenDocument notes come out as Markdown footnotes, defined after the text:

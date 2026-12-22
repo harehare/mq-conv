@@ -423,7 +423,7 @@ dependencies = [
  "log",
  "quick-xml 0.42.0",
  "serde",
- "zip 9.9.0",
+ "zip 9.10.0",
 ]
 
 [[package]]
@@ -2070,7 +2070,7 @@ dependencies = [
  "serde_json",
  "tar",
  "thiserror 2.0.21",
- "zip 9.9.0",
+ "zip 9.10.0",
 ]
 
 [[package]]
@@ -4210,9 +4210,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.9.0"
+version = "9.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
+checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
 dependencies = [
  "constant_time_eq",
  "crc32fast",

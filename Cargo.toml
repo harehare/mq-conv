@@ -106,5 +106,6 @@ rstest = "0.29"
 codegen-units = 1
 lto = "fat"
 opt-level = "z"
-panic = "abort"
+# Unwind so that a panic on one input does not end a multi-file run.
+panic = "unwind"
 strip = true

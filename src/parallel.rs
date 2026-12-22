@@ -38,3 +38,17 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec
     }
     items.iter().map(run).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_only_loses_its_own_item() {
+        let results = par_map(&[1, 2, 3], |&n| {
+            assert_ne!(n, 2, "boom");
+            n
+        });
+        assert_eq!(results, vec![Some(1), None, Some(3)]);
+    }
+}

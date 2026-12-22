@@ -9,6 +9,7 @@ pub enum Format {
     Image,
     Ipynb,
     Eml,
+    Rtf,
     Odt,
     Odp,
     Zip,
@@ -61,6 +62,7 @@ impl Format {
             }
             "ipynb" => Some(Self::Ipynb),
             "eml" => Some(Self::Eml),
+            "rtf" => Some(Self::Rtf),
             "odt" => Some(Self::Odt),
             "odp" => Some(Self::Odp),
             "zip" => Some(Self::Zip),
@@ -88,6 +90,10 @@ impl Format {
         // PDF: %PDF
         if bytes.starts_with(b"%PDF") {
             return Some(Self::Pdf);
+        }
+
+        if bytes.starts_with(b"{\\rtf") {
+            return Some(Self::Rtf);
         }
 
         // MOBI / AZW: PalmDB header with the "BOOKMOBI" type and creator at offset 60
@@ -245,6 +251,7 @@ impl Format {
             "image" => Some(Self::Image),
             "ipynb" => Some(Self::Ipynb),
             "eml" => Some(Self::Eml),
+            "rtf" => Some(Self::Rtf),
             "odt" => Some(Self::Odt),
             "odp" => Some(Self::Odp),
             "zip" => Some(Self::Zip),
@@ -284,6 +291,7 @@ impl std::fmt::Display for Format {
             Self::Image => write!(f, "image"),
             Self::Ipynb => write!(f, "ipynb"),
             Self::Eml => write!(f, "eml"),
+            Self::Rtf => write!(f, "rtf"),
             Self::Odt => write!(f, "odt"),
             Self::Odp => write!(f, "odp"),
             Self::Zip => write!(f, "zip"),
@@ -322,6 +330,7 @@ mod tests {
             ("a.ipynb", Format::Ipynb),
             ("a.EML", Format::Eml),
             ("a.odt", Format::Odt),
+            ("a.rtf", Format::Rtf),
             ("a.odp", Format::Odp),
         ] {
             assert_eq!(Format::detect(Some(name), b""), Some(format), "{name}");
@@ -359,6 +368,15 @@ mod tests {
                 "{mime}"
             );
         }
+    }
+
+    #[test]
+    fn detects_rtf_by_content() {
+        // Word also saves RTF under a `.doc` name.
+        assert_eq!(
+            Format::detect(Some("a.doc"), b"{\\rtf1 x}"),
+            Some(Format::Rtf)
+        );
     }
 
     #[test]

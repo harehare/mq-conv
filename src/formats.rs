@@ -49,6 +49,8 @@ pub mod pdf;
 pub mod powerpoint;
 #[cfg(feature = "rst")]
 pub mod rst;
+#[cfg(feature = "rtf")]
+pub mod rtf;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 #[cfg(feature = "tar")]
@@ -119,6 +121,11 @@ pub fn get_converter(format: Format) -> crate::error::Result<Box<dyn Converter>>
         Format::Ipynb => Ok(Box::new(ipynb::IpynbConverter)),
         #[cfg(not(feature = "ipynb"))]
         Format::Ipynb => Err(crate::error::Error::FeatureDisabled("ipynb".into())),
+
+        #[cfg(feature = "rtf")]
+        Format::Rtf => Ok(Box::new(rtf::RtfConverter)),
+        #[cfg(not(feature = "rtf"))]
+        Format::Rtf => Err(crate::error::Error::FeatureDisabled("rtf".into())),
 
         #[cfg(feature = "zip")]
         Format::Zip => Ok(Box::new(zip::ZipConverter)),

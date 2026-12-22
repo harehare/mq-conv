@@ -10,6 +10,7 @@ The format is detected by extension and magic bytes. Override it with `--format`
 | | OpenDocument text | `.odt` | Headings, lists, tables, links, bold/italic, footnotes, comments, images |
 | | OpenDocument presentation | `.odp` | Slides, titles, bullets, tables, speaker notes |
 | | Jupyter Notebook | `.ipynb` | Markdown and code cells, text outputs, HTML tables, images (with `--extract-images`) |
+| | Rich Text | `.rtf` | Headings, paragraphs, bold/italic, deletions, footnotes. Tables come out as tab-separated lines; list markers, images, links and comments are not read yet |
 | | E-mail | `.eml` | Headers, text body with quoted replies, attachment list |
 | | EPUB | `.epub` | Chapter structure preserved |
 | | MOBI | `.mobi`, `.azw`, `.azw3`, `.prc` | Chapters, metadata, images. DRM-protected books are rejected |
@@ -24,7 +25,7 @@ The format is detected by extension and magic bytes. Override it with `--format`
 | | Video | `.mp4`, `.mkv`, `.avi`, `.mov`, `.webm`, `.m4v`, `.wmv`, `.flv` | |
 | Archives | ZIP, TAR | `.zip`, `.tar`, `.tgz` | |
 
-`--format` values: `excel`, `pdf`, `powerpoint`, `word`, `odt`, `odp`, `ipynb`, `eml`, `image`, `zip`, `epub`, `mobi`, `audio`, `sqlite`, `tar`, `video`, `ocr`, `markdown-docx`, `rst`, `org`, `mediawiki`, `asciidoc`.
+`--format` values: `excel`, `pdf`, `powerpoint`, `word`, `odt`, `odp`, `ipynb`, `eml`, `rtf`, `image`, `zip`, `epub`, `mobi`, `audio`, `sqlite`, `tar`, `video`, `ocr`, `markdown-docx`, `rst`, `org`, `mediawiki`, `asciidoc`.
 
 ## Size limits
 

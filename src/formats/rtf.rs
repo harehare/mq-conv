@@ -1,7 +1,8 @@
 //! Rich Text Format.
 //!
-//! Reads paragraphs, headings, bold, italic, deletions and footnotes. Table
-//! cells are kept as tab-separated lines; list markers and images are dropped.
+//! Reads paragraphs, headings, bold, italic, deletions and footnotes. Each
+//! table row is kept as one tab-separated line; list markers and images are
+//! dropped.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -47,11 +48,21 @@ struct Marks {
     strike: bool,
 }
 
+/// Paragraph formatting, which `\pard` resets.
+#[derive(Clone, Copy, Default)]
+struct ParagraphProps {
+    outline: Option<u8>,
+    style_number: i32,
+    /// `\intbl`: the paragraph is part of a table cell.
+    in_table: bool,
+}
+
 /// The state a `{` saves and a `}` restores.
 #[derive(Clone, Copy)]
 struct State {
     destination: Destination,
     marks: Marks,
+    paragraph: ParagraphProps,
     font: Option<i32>,
     hidden: bool,
     /// How many characters stand in for one `\u` (`\uc`).
@@ -65,6 +76,7 @@ impl Default for State {
         Self {
             destination: Destination::Body,
             marks: Marks::default(),
+            paragraph: ParagraphProps::default(),
             font: None,
             hidden: false,
             unicode_fallback: 1,
@@ -91,7 +103,8 @@ struct Footnote {
     depth: usize,
     pieces: Vec<Piece>,
     blocks: Vec<Block>,
-    heading: (Option<u8>, i32),
+    cells: Vec<Vec<Inline>>,
+    paragraph: ParagraphProps,
 }
 
 #[derive(Default)]
@@ -101,7 +114,9 @@ struct Parser {
     /// The document code page (`\ansicpg`) and default font (`\deff`).
     code_page: Option<&'static Encoding>,
     default_font: Option<i32>,
-    fonts: HashMap<i32, &'static Encoding>,
+    /// Encodings by font number: `\cpg`, which wins, and `\fcharset`.
+    font_code_pages: HashMap<i32, &'static Encoding>,
+    font_charsets: HashMap<i32, &'static Encoding>,
     font_id: i32,
     /// Heading levels by style number.
     headings: HashMap<i32, u8>,
@@ -115,8 +130,8 @@ struct Parser {
     skip: usize,
 
     pieces: Vec<Piece>,
-    outline: Option<u8>,
-    style_number: i32,
+    /// The finished cells of the current table row.
+    cells: Vec<Vec<Inline>>,
 
     blocks: Vec<Block>,
     footnote: Option<Footnote>,
@@ -148,7 +163,7 @@ impl Parser {
         }
         // A truncated file can end inside a footnote.
         self.close_footnote();
-        self.end_paragraph();
+        self.flush();
         self.blocks.append(&mut self.footnotes);
         Document {
             blocks: self.blocks,
@@ -258,7 +273,12 @@ impl Parser {
             "f" => self.state.font = number,
             "fcharset" if self.state.destination == Destination::FontTable => {
                 if let Some(encoding) = number.and_then(charset) {
-                    self.fonts.insert(self.font_id, encoding);
+                    self.font_charsets.insert(self.font_id, encoding);
+                }
+            }
+            "cpg" if self.state.destination == Destination::FontTable => {
+                if let Some(encoding) = number.and_then(code_page) {
+                    self.font_code_pages.insert(self.font_id, encoding);
                 }
             }
             "uc" => {
@@ -277,7 +297,7 @@ impl Parser {
             "s" if self.state.destination == Destination::StyleSheet => {
                 self.style.number = number.unwrap_or(0);
             }
-            "s" => self.style_number = number.unwrap_or(0),
+            "s" => self.state.paragraph.style_number = number.unwrap_or(0),
             "outlinelevel" => {
                 // Levels 0 to 8 are headings; 9 is body text.
                 let level = number
@@ -287,15 +307,22 @@ impl Parser {
                 if self.state.destination == Destination::StyleSheet {
                     self.style.outline = level;
                 } else {
-                    self.outline = level;
+                    self.state.paragraph.outline = level;
                 }
             }
             "pard" if self.state.destination == Destination::Body => {
-                self.outline = None;
-                self.style_number = 0;
+                self.state.paragraph = ParagraphProps::default();
             }
-            "par" | "sect" | "page" | "row" | "nestrow" => self.end_paragraph(),
-            "cell" | "nestcell" | "tab" => self.char('\t'),
+            "intbl" => self.state.paragraph.in_table = true,
+            "par" | "sect" | "page" if self.in_table() => self.char(' '),
+            "par" | "sect" | "page" => self.end_paragraph(),
+            // A nested table stays inside the outer cell.
+            "nestcell" | "nestrow" => self.char(' '),
+            "cell" => self.end_cell(),
+            "row" => self.end_row(),
+            // Within a row, a tab or a new line would split the field.
+            "tab" | "line" if self.in_table() => self.char(' '),
+            "tab" => self.char('\t'),
             "line" => self.piece(Piece::Break),
 
             // Character formatting.
@@ -340,7 +367,10 @@ impl Parser {
             Destination::Body if !self.state.hidden => {
                 let font = self.state.font.or(self.default_font);
                 let encoding = font
-                    .and_then(|f| self.fonts.get(&f).copied())
+                    .and_then(|f| {
+                        let page = self.font_code_pages.get(&f);
+                        page.or_else(|| self.font_charsets.get(&f)).copied()
+                    })
                     .or(self.code_page)
                     .unwrap_or(encoding_rs::WINDOWS_1252);
                 let decode_as = (encoding, self.state.marks);
@@ -404,17 +434,27 @@ impl Parser {
         }
     }
 
+    fn in_table(&self) -> bool {
+        self.state.paragraph.in_table || !self.cells.is_empty()
+    }
+
+    /// Takes the text read so far as trimmed inline elements.
+    fn take_inlines(&mut self, heading: bool) -> Vec<Inline> {
+        self.decode();
+        let mut content = inlines(&std::mem::take(&mut self.pieces), heading);
+        trim_inlines(&mut content);
+        content
+    }
+
     fn end_paragraph(&mut self) {
         if self.state.destination != Destination::Body {
             return;
         }
-        self.decode();
-        let pieces = std::mem::take(&mut self.pieces);
-        let level = self
+        let paragraph = self.state.paragraph;
+        let level = paragraph
             .outline
-            .or_else(|| self.headings.get(&self.style_number).copied());
-        let mut content = inlines(&pieces, level.is_some());
-        trim_inlines(&mut content);
+            .or_else(|| self.headings.get(&paragraph.style_number).copied());
+        let content = self.take_inlines(level.is_some());
         if content.is_empty() {
             return;
         }
@@ -422,6 +462,47 @@ impl Parser {
             Some(level) => Block::Heading { level, content },
             None => Block::Paragraph(content),
         });
+    }
+
+    fn end_cell(&mut self) {
+        if self.state.destination != Destination::Body {
+            return;
+        }
+        let content = self.take_inlines(false);
+        self.cells.push(content);
+    }
+
+    /// Writes the cells as one line, with a tab between fields.
+    fn end_row(&mut self) {
+        if self.state.destination != Destination::Body {
+            return;
+        }
+        // Text that no `\cell` closed is one more field.
+        let rest = self.take_inlines(false);
+        if !rest.is_empty() {
+            self.cells.push(rest);
+        }
+        let cells = std::mem::take(&mut self.cells);
+        if cells.iter().all(Vec::is_empty) {
+            return;
+        }
+        let mut content = Vec::new();
+        for (i, cell) in cells.into_iter().enumerate() {
+            if i > 0 {
+                content.push(Inline::Text("\t".to_string()));
+            }
+            content.extend(cell);
+        }
+        self.blocks.push(Block::Paragraph(content));
+    }
+
+    /// Ends whatever is still open when the text runs out.
+    fn flush(&mut self) {
+        if self.in_table() {
+            self.end_row();
+        } else {
+            self.end_paragraph();
+        }
     }
 
     fn open_footnote(&mut self) {
@@ -434,7 +515,8 @@ impl Parser {
             depth: self.stack.len(),
             pieces: std::mem::take(&mut self.pieces),
             blocks: std::mem::take(&mut self.blocks),
-            heading: (self.outline.take(), std::mem::take(&mut self.style_number)),
+            cells: std::mem::take(&mut self.cells),
+            paragraph: std::mem::take(&mut self.state.paragraph),
         });
     }
 
@@ -443,7 +525,7 @@ impl Parser {
             return;
         }
         self.state.destination = Destination::Body;
-        self.end_paragraph();
+        self.flush();
         if let Some(saved) = self.footnote.take() {
             let content = std::mem::replace(&mut self.blocks, saved.blocks);
             self.footnotes.push(Block::Footnote {
@@ -451,7 +533,8 @@ impl Parser {
                 content,
             });
             self.pieces = saved.pieces;
-            (self.outline, self.style_number) = saved.heading;
+            self.cells = saved.cells;
+            self.state.paragraph = saved.paragraph;
         }
     }
 
@@ -467,7 +550,11 @@ impl Parser {
         {
             self.close_footnote();
         }
-        if let Some(state) = self.stack.pop() {
+        // The outermost `}` restores nothing: the last paragraph, which may
+        // lack its `\par`, still needs its formatting.
+        if let Some(state) = self.stack.pop()
+            && !self.stack.is_empty()
+        {
             self.state = state;
         }
     }
@@ -623,6 +710,18 @@ mod tests {
         r"{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fcharset0 Arial;}{\f1\fcharset128 MS Mincho;}}caf\'e9 \f1\'93\'fa}",
         "café 日\n"
     )]
+    #[case::font_code_page(
+        r"{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\cpg1251 A;}}\'cf\'f0\'e8\'e2\'e5\'f2}",
+        "Привет\n"
+    )]
+    #[case::font_code_page_before_charset(
+        r"{\rtf1\ansi\ansicpg1252{\fonttbl{\f1\cpg1251\fcharset0 A;}}\f1\'cf}",
+        "П\n"
+    )]
+    #[case::font_code_page_after_charset(
+        r"{\rtf1\ansi\ansicpg1252{\fonttbl{\f1\fcharset0\cpg1251 A;}}\f1\'cf}",
+        "П\n"
+    )]
     #[case::unicode(r"{\rtf1\uc1 \u26085?\u26412\'3f.}", "日本.\n")]
     #[case::unicode_without_fallback(r"{\rtf1\uc0\u26085 \u26412}", "日本\n")]
     #[case::surrogate_pair(r"{\rtf1 \u-10179?\u-8704?}", "😀\n")]
@@ -651,6 +750,31 @@ mod tests {
     #[case::hidden_and_deleted(r"{\rtf1 a{\v hidden} {\deleted old}}", "a ~~old~~\n")]
     #[case::symbols(r"{\rtf1 \{a\}\emdash b\line c}", "{a}—b  \nc\n")]
     #[case::table_text(r"{\rtf1\trowd a\cell b\cell\row c}", "a\tb\n\nc\n")]
+    #[case::paragraphs_in_a_cell(
+        r"{\rtf1\trowd\intbl First\par Second\cell Total\cell\row}",
+        "First Second\tTotal\n"
+    )]
+    #[case::breaks_and_tabs_in_a_cell(
+        r"{\rtf1\trowd\intbl a\line b\tab c\cell d\cell\row\pard e\par f}",
+        "a b c\td\n\ne\n\nf\n"
+    )]
+    #[case::empty_edge_cells(r"{\rtf1\trowd\intbl\cell Total\cell\cell\row}", "\tTotal\t\n")]
+    #[case::empty_row(r"{\rtf1\trowd\intbl\cell\cell\row}", "")]
+    #[case::row_properties_after_cells(
+        r"{\rtf1\pard\intbl a\cell b\cell\pard\intbl{\trowd\row}\pard c}",
+        "a\tb\n\nc\n"
+    )]
+    #[case::unfinished_row(r"{\rtf1\trowd\intbl a\cell b}", "a\tb\n")]
+    #[case::footnote_in_a_cell(
+        r"{\rtf1\trowd\intbl a{\footnote one\par two}\cell b\cell\row}",
+        "a[^1]\tb\n\n[^1]: one\n\n    two\n"
+    )]
+    #[case::heading_in_a_group(r"{\rtf1{\outlinelevel0 Title\par}Body\par}", "# Title\n\nBody\n")]
+    #[case::heading_in_a_group_without_final_par(
+        r"{\rtf1{\outlinelevel0 Title\par}Body}",
+        "# Title\n\nBody\n"
+    )]
+    #[case::heading_ended_by_the_document(r"{\rtf1\outlinelevel0 Title}", "# Title\n")]
     #[case::footnote(
         r"{\rtf1 a{\super\chftn{\footnote\pard\chftn  note}} b}",
         "a[^1] b\n\n[^1]: note\n"

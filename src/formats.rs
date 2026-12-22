@@ -61,6 +61,14 @@ pub mod word;
 pub mod xmlutil;
 #[cfg(feature = "zip")]
 pub mod zip;
+#[cfg(any(
+    feature = "word",
+    feature = "powerpoint",
+    feature = "excel",
+    feature = "epub",
+    feature = "opendocument"
+))]
+pub mod zipguard;
 
 use crate::converter::Converter;
 use crate::detect::Format;

@@ -217,7 +217,11 @@ impl Format {
             // EPUB and OpenDocument both start with a `mimetype` entry.
             if name == "mimetype" {
                 let mut mime = String::new();
-                let _ = std::io::Read::read_to_string(&mut entry, &mut mime);
+                // The known types are short; a longer entry is none of them.
+                let _ = std::io::Read::read_to_string(
+                    &mut std::io::Read::take(&mut entry, 256),
+                    &mut mime,
+                );
                 return Some(match mime.trim() {
                     "application/vnd.oasis.opendocument.text" => Self::Odt,
                     "application/vnd.oasis.opendocument.presentation" => Self::Odp,

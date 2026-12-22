@@ -16,6 +16,7 @@ use crate::document::{Block, Document, Inline, plain_text, trim_inlines};
 use crate::error::{Error, Result};
 use crate::formats::media::MediaWriter;
 use crate::formats::xmlutil::entity_text;
+use crate::formats::zipguard;
 
 pub struct OdtConverter;
 pub struct OdpConverter;
@@ -398,6 +399,7 @@ impl<'a> Walker<'a> {
         format: &'static str,
         options: &ConvertOptions,
     ) -> Result<(Self, Elem)> {
+        zipguard::check(input, format)?;
         let mut archive = zip::ZipArchive::new(Cursor::new(input)).map_err(|e| err(format, e))?;
         let content_xml = read_entry(&mut archive, "content.xml", format)?;
         let content = parse_tree(&content_xml, format)?;

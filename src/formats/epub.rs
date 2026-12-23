@@ -8,10 +8,15 @@ use crate::document::{Block, Document};
 use crate::error::{Error, Result};
 use crate::formats::media::{MediaWriter, is_image_name, resolve_archive_path};
 use crate::formats::zipguard;
+use crate::metadata::Metadata;
 
 pub struct EpubConverter;
 
 impl Converter for EpubConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        crate::formats::docprops::epub(input)
+    }
+
     fn format_name(&self) -> &'static str {
         "epub"
     }

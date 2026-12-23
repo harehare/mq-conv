@@ -11,10 +11,15 @@ use crate::formats::media::{
 };
 use crate::formats::xmlutil::entity_text;
 use crate::formats::zipguard;
+use crate::metadata::Metadata;
 
 pub struct PowerPointConverter;
 
 impl Converter for PowerPointConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        crate::formats::docprops::ooxml(input)
+    }
+
     fn format_name(&self) -> &'static str {
         "powerpoint"
     }

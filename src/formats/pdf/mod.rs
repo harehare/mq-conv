@@ -51,6 +51,26 @@ fn err(message: impl ToString) -> Error {
 }
 
 impl Converter for PdfConverter {
+    fn metadata(&self, input: &[u8]) -> crate::metadata::Metadata {
+        let Ok(mut doc) = Document::load_mem(input) else {
+            return Default::default();
+        };
+        if doc.is_encrypted() && doc.decrypt("").is_err() {
+            return Default::default();
+        }
+        let info = read_metadata(&doc);
+        crate::metadata::Metadata {
+            title: info.title,
+            author: info.author,
+            subject: info.subject,
+            keywords: info.keywords,
+            created: info.created,
+            modified: info.modified,
+            pages: Some(doc.get_pages().len()),
+            ..Default::default()
+        }
+    }
+
     fn format_name(&self) -> &'static str {
         "pdf"
     }
@@ -271,6 +291,7 @@ struct Metadata {
     title: Option<String>,
     author: Option<String>,
     subject: Option<String>,
+    keywords: Option<String>,
     creator: Option<String>,
     producer: Option<String>,
     created: Option<String>,
@@ -356,6 +377,7 @@ fn read_metadata(doc: &Document) -> Metadata {
     meta.title = get(b"Title");
     meta.author = get(b"Author");
     meta.subject = get(b"Subject");
+    meta.keywords = get(b"Keywords");
     meta.creator = get(b"Creator");
     meta.producer = get(b"Producer");
     meta.created = get(b"CreationDate").map(|d| format_pdf_date(&d));

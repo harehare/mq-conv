@@ -4,6 +4,7 @@ use crate::converter::{ConvertOptions, Converter};
 use crate::document::{Block, Document};
 use crate::error::{Error, Result};
 use crate::formats::media::MediaWriter;
+use crate::metadata::Metadata;
 
 /// Marker that stands in for `recindex` image references while the HTML is
 /// converted, so they can be resolved (or dropped) afterwards.
@@ -12,6 +13,23 @@ const IMAGE_MARKER: &str = "mobi-recindex-";
 pub struct MobiConverter;
 
 impl Converter for MobiConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        let Ok(book) = mobi::Mobi::new(input.to_vec()) else {
+            return Metadata::default();
+        };
+        let language = format!("{:?}", book.language());
+        Metadata {
+            title: Some(book.title()),
+            author: book.author(),
+            publisher: book.publisher(),
+            // The description is HTML in most books.
+            description: book.description().map(|d| html_to_markdown(&d)),
+            language: Some(language).filter(|l| l != "Neutral"),
+            date: book.publish_date(),
+            ..Default::default()
+        }
+    }
+
     fn format_name(&self) -> &'static str {
         "mobi"
     }

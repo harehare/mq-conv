@@ -2,6 +2,14 @@
 pub mod asciidoc;
 #[cfg(feature = "audio")]
 pub mod audio;
+#[cfg(any(
+    feature = "word",
+    feature = "powerpoint",
+    feature = "excel",
+    feature = "epub",
+    feature = "opendocument"
+))]
+pub mod docprops;
 #[cfg(feature = "eml")]
 pub mod eml;
 #[cfg(feature = "epub")]
@@ -59,7 +67,13 @@ pub mod tar;
 pub mod video;
 #[cfg(feature = "word")]
 pub mod word;
-#[cfg(any(feature = "word", feature = "powerpoint", feature = "opendocument"))]
+#[cfg(any(
+    feature = "word",
+    feature = "powerpoint",
+    feature = "excel",
+    feature = "epub",
+    feature = "opendocument"
+))]
 pub mod xmlutil;
 #[cfg(feature = "zip")]
 pub mod zip;

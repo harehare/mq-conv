@@ -5,6 +5,7 @@ pub mod document;
 pub mod error;
 pub mod formats;
 pub mod input;
+pub mod metadata;
 pub mod parallel;
 #[cfg(feature = "query")]
 pub mod query;

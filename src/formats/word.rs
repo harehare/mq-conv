@@ -10,10 +10,15 @@ use crate::error::{Error, Result};
 use crate::formats::media::{MediaWriter, extract_related_images, parse_relationships};
 use crate::formats::xmlutil::entity_text;
 use crate::formats::zipguard;
+use crate::metadata::Metadata;
 
 pub struct WordConverter;
 
 impl Converter for WordConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        crate::formats::docprops::ooxml(input)
+    }
+
     fn format_name(&self) -> &'static str {
         "word"
     }

@@ -12,10 +12,20 @@ use encoding_rs::Encoding;
 use crate::converter::Converter;
 use crate::document::{Block, Document, Inline, trim_inlines};
 use crate::error::{Error, Result};
+use crate::metadata::Metadata;
 
 pub struct RtfConverter;
 
 impl Converter for RtfConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        if !input.starts_with(b"{\\rtf") {
+            return Metadata::default();
+        }
+        let mut parser = Parser::default();
+        parser.run(input);
+        parser.info
+    }
+
     fn format_name(&self) -> &'static str {
         "rtf"
     }
@@ -38,7 +48,22 @@ enum Destination {
     Body,
     FontTable,
     StyleSheet,
+    /// `\info`, one of its text properties, or one of its times.
+    Info,
+    InfoText(InfoField),
+    InfoTime(InfoField),
     Skip,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum InfoField {
+    Title,
+    Author,
+    Subject,
+    Keywords,
+    Description,
+    Created,
+    Modified,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -67,8 +92,8 @@ struct State {
     hidden: bool,
     /// How many characters stand in for one `\u` (`\uc`).
     unicode_fallback: usize,
-    /// Inside `\upr`, whose `\ud` group is the one to read.
-    unicode_pair: bool,
+    /// Inside `\upr`, where the `\ud` group goes: it is the one to read.
+    unicode_pair: Option<Destination>,
 }
 
 impl Default for State {
@@ -80,7 +105,7 @@ impl Default for State {
             font: None,
             hidden: false,
             unicode_fallback: 1,
-            unicode_pair: false,
+            unicode_pair: None,
         }
     }
 }
@@ -137,10 +162,23 @@ struct Parser {
     footnote: Option<Footnote>,
     footnotes: Vec<Block>,
     footnote_count: usize,
+
+    info: Metadata,
+    /// Bytes of an `\info` property not yet decoded.
+    info_bytes: Vec<u8>,
+    /// Year, month, day, hour and minute of the time being read.
+    time: [i32; 5],
 }
 
 impl Parser {
     fn parse(mut self, input: &[u8]) -> Document {
+        self.run(input);
+        Document {
+            blocks: self.blocks,
+        }
+    }
+
+    fn run(&mut self, input: &[u8]) {
         let mut i = 0;
         while let Some(&byte) = input.get(i) {
             i += 1;
@@ -151,6 +189,7 @@ impl Parser {
                 }
                 b'}' => {
                     self.skip = 0;
+                    self.end_info();
                     self.close_group();
                     if self.stack.is_empty() {
                         break;
@@ -165,9 +204,6 @@ impl Parser {
         self.close_footnote();
         self.flush();
         self.blocks.append(&mut self.footnotes);
-        Document {
-            blocks: self.blocks,
-        }
     }
 
     /// Reads the control word or symbol after a `\`; returns where it ends.
@@ -250,17 +286,44 @@ impl Parser {
             // Destinations.
             "fonttbl" => self.enter(Destination::FontTable),
             "stylesheet" => self.enter(Destination::StyleSheet),
-            "colortbl" | "info" | "pict" | "objdata" | "objclass" | "header" | "headerl"
-            | "headerr" | "headerf" | "footer" | "footerl" | "footerr" | "footerf"
-            | "listtable" | "listoverridetable" | "revtbl" | "filetbl" | "listtext" | "pntext"
-            | "pn" | "nonshppict" | "sp" | "ftnsep" | "ftnsepc" | "aftnsep" | "aftnsepc" => {
+            "info" => self.enter(Destination::Info),
+            "title" => self.info_text(InfoField::Title),
+            "author" => self.info_text(InfoField::Author),
+            "subject" => self.info_text(InfoField::Subject),
+            "keywords" => self.info_text(InfoField::Keywords),
+            "doccomm" => self.info_text(InfoField::Description),
+            "creatim" => self.info_time(InfoField::Created),
+            "revtim" => self.info_time(InfoField::Modified),
+            "yr" | "mo" | "dy" | "hr" | "min"
+                if matches!(self.state.destination, Destination::InfoTime(_)) =>
+            {
+                let part = ["yr", "mo", "dy", "hr", "min"]
+                    .iter()
+                    .position(|&w| w == word);
+                if let Some(part) = part {
+                    self.time[part] = number.unwrap_or(0);
+                }
+            }
+            "colortbl" | "pict" | "objdata" | "objclass" | "header" | "headerl" | "headerr"
+            | "headerf" | "footer" | "footerl" | "footerr" | "footerf" | "listtable"
+            | "listoverridetable" | "revtbl" | "filetbl" | "listtext" | "pntext" | "pn"
+            | "nonshppict" | "sp" | "ftnsep" | "ftnsepc" | "aftnsep" | "aftnsepc" => {
                 self.state.destination = Destination::Skip;
             }
-            "upr" if self.state.destination == Destination::Body => {
+            "upr"
+                if matches!(
+                    self.state.destination,
+                    Destination::Body | Destination::Info | Destination::InfoText(_)
+                ) =>
+            {
+                self.state.unicode_pair = Some(self.state.destination);
                 self.state.destination = Destination::Skip;
-                self.state.unicode_pair = true;
             }
-            "ud" if self.state.unicode_pair => self.state.destination = Destination::Body,
+            "ud" => {
+                if let Some(destination) = self.state.unicode_pair {
+                    self.state.destination = destination;
+                }
+            }
             "footnote" => self.open_footnote(),
 
             // Character sets.
@@ -382,6 +445,7 @@ impl Parser {
             }
             Destination::StyleSheet if byte == b';' => self.end_style(),
             Destination::StyleSheet => self.style.name.push(byte),
+            Destination::InfoText(_) => self.info_bytes.push(byte),
             _ => {}
         }
     }
@@ -402,6 +466,56 @@ impl Parser {
             self.skip -= 1;
         } else if self.state.destination == Destination::Body && !self.state.hidden {
             self.piece(Piece::Text(c.to_string(), self.state.marks));
+        } else if let Destination::InfoText(field) = self.state.destination {
+            self.end_info();
+            self.info_value(field).push(c);
+        }
+    }
+
+    fn info_text(&mut self, field: InfoField) {
+        if self.state.destination == Destination::Info {
+            self.state.destination = Destination::InfoText(field);
+        }
+    }
+
+    fn info_time(&mut self, field: InfoField) {
+        if self.state.destination == Destination::Info {
+            self.state.destination = Destination::InfoTime(field);
+            self.time = [0; 5];
+        }
+    }
+
+    fn info_value(&mut self, field: InfoField) -> &mut String {
+        let info = &mut self.info;
+        let value = match field {
+            InfoField::Title => &mut info.title,
+            InfoField::Author => &mut info.author,
+            InfoField::Subject => &mut info.subject,
+            InfoField::Keywords => &mut info.keywords,
+            InfoField::Description => &mut info.description,
+            InfoField::Created => &mut info.created,
+            InfoField::Modified => &mut info.modified,
+        };
+        value.get_or_insert_default()
+    }
+
+    /// Stores what was read of the current `\info` property.
+    fn end_info(&mut self) {
+        match self.state.destination {
+            Destination::InfoText(field) if !self.info_bytes.is_empty() => {
+                let encoding = self.code_page.unwrap_or(encoding_rs::WINDOWS_1252);
+                let bytes = std::mem::take(&mut self.info_bytes);
+                let (text, _) = encoding.decode_without_bom_handling(&bytes);
+                self.info_value(field).push_str(&text);
+            }
+            Destination::InfoTime(field) => {
+                let [year, month, day, hour, minute] = self.time;
+                if year > 0 {
+                    *self.info_value(field) =
+                        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:00");
+                }
+            }
+            _ => {}
         }
     }
 
@@ -788,5 +902,16 @@ mod tests {
     fn rejects_input_that_is_not_rtf() {
         let mut out = Vec::new();
         assert!(RtfConverter.convert(b"plain", &mut out).is_err());
+    }
+
+    #[test]
+    fn info_is_read_as_metadata() {
+        let meta = RtfConverter.metadata(
+            br"{\rtf1\ansi\ansicpg932{\info{\upr{\title ??}{\*\ud{\title \u26085?\u26412?}}}{\author \'93\'fa}{\doccomm a\{b}{\revtim\yr2026\mo12\dy3}}body}",
+        );
+        assert_eq!(meta.title.as_deref(), Some("日本"));
+        assert_eq!(meta.author.as_deref(), Some("日"));
+        assert_eq!(meta.description.as_deref(), Some("a{b"));
+        assert_eq!(meta.modified.as_deref(), Some("2026-12-03T00:00:00"));
     }
 }

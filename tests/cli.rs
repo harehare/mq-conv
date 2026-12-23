@@ -259,3 +259,37 @@ fn oversized_input_is_rejected() {
     assert!(stderr(&out).contains("stdin"), "{}", stderr(&out));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn front_matter_carries_metadata_into_every_output() {
+    let dir = scratch("front-matter");
+    let rtf = r#"{\rtf1\ansi{\info{\title Say "hi": now}{\author Jane}{\creatim\yr2026\mo1\dy5\hr9\min30}}First paragraph.\par Second paragraph.\par}"#;
+    std::fs::write(dir.join("a.rtf"), rtf).unwrap();
+    let front = "---\ntitle: \"Say \\\"hi\\\": now\"\nauthor: \"Jane\"\ncreated: \"2026-01-05T09:30:00\"\nsource: \"a.rtf\"\nformat: \"rtf\"\n---\n\n";
+    let stdout = |args: &[&str]| {
+        let out = run(&dir, args);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    let plain = stdout(&["a.rtf"]);
+    let full = stdout(&["a.rtf", "--front-matter"]);
+    assert_eq!(full, format!("{front}{plain}"));
+    assert_eq!(
+        stdout(&["a.rtf", "a.rtf", "--front-matter"]),
+        format!("{full}\n{full}")
+    );
+
+    stdout(&["a.rtf", "--front-matter", "--output-dir", "out"]);
+    assert_eq!(std::fs::read_to_string(dir.join("out/a.md")).unwrap(), full);
+
+    // Every chunk has it.
+    let chunk = stdout(&["a.rtf", "--front-matter", "--cursor", "18"]);
+    assert!(chunk.starts_with(front), "{chunk}");
+
+    let other = run(&dir, &["a.rtf", "--front-matter", "--to", "html"]);
+    assert!(!other.status.success());
+    std::fs::write(dir.join("b.md"), "# B\n").unwrap();
+    assert!(!run(&dir, &["b.md", "--front-matter"]).status.success());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

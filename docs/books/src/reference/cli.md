@@ -17,6 +17,20 @@ Options:
       --extract-images <DIR>     Extract embedded images (PDF, DOCX, PPTX, ODT, ODP, IPYNB, EPUB, MOBI) into DIR and link them
       --max-tokens <N>           Emit at most ~N tokens, cut at block boundaries (single input)
       --cursor <OFFSET>          Resume from the cursor printed by a previous --max-tokens run [default: 0]
+      --max-input-size <SIZE>    Refuse a larger input file or stdin, e.g. "500M" or "4GiB"; 0 for unlimited [default: 1GiB]
   -h, --help                     Print help
   -V, --version                  Print version
 ```
+
+## Input size limit
+
+Inputs are read into memory, so each file, and stdin, is limited to 1 GiB by
+default. With several files the limit applies to each one, not to their total.
+
+```bash
+mq-conv recording.mp4 --max-input-size 4GiB
+mq-conv dump.sqlite --max-input-size 0        # unlimited
+```
+
+`SIZE` is a whole number of bytes with an optional `K`, `M` or `G` suffix
+(`KB` and `KiB` mean the same); all units are powers of 1024.

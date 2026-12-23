@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{self, BufWriter, IsTerminal, Read, Write};
+use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, ValueEnum};
@@ -9,6 +9,7 @@ use mq_conv::budget;
 use mq_conv::converter::{ConvertOptions, Converter, PageRanges};
 use mq_conv::detect::Format;
 use mq_conv::formats::media::relative_path;
+use mq_conv::input::{self, SizeLimit};
 use mq_conv::parallel::par_map;
 
 #[derive(Parser, Debug)]
@@ -73,6 +74,11 @@ struct Args {
     /// --max-tokens run). Single input only.
     #[arg(long, value_name = "OFFSET", default_value_t = 0)]
     cursor: usize,
+
+    /// Refuse an input file or stdin larger than this, e.g. "500M" or "4GiB"
+    /// (units are powers of 1024; 0 for unlimited)
+    #[arg(long, value_name = "SIZE", default_value = input::DEFAULT_MAX_INPUT_SIZE)]
+    max_input_size: SizeLimit,
 }
 
 #[derive(ValueEnum, Clone, Debug)]
@@ -335,7 +341,8 @@ fn image_link_dir_for(args: &Args, image_dir: &Path) -> Option<PathBuf> {
 }
 
 fn convert_file(path: &Path, args: &Args) -> miette::Result<Converted> {
-    let input = fs::read(path).into_diagnostic()?;
+    let input = input::read_file_limited(path, args.max_input_size)
+        .map_err(|e| miette::miette!("{}: {e}", path.display()))?;
     let filename = path.file_name().map(|n| n.to_string_lossy().into_owned());
     let image_dir = image_dir_for(args, path);
     let image_link_dir = image_dir
@@ -376,8 +383,8 @@ fn main() -> miette::Result<()> {
                 "No input file specified and stdin is a terminal.\nUsage: mq-conv <FILE>... or pipe data to stdin with --format"
             ));
         }
-        let mut buf = Vec::new();
-        io::stdin().read_to_end(&mut buf).into_diagnostic()?;
+        let buf = input::read_limited(io::stdin().lock(), args.max_input_size)
+            .map_err(|e| miette::miette!("stdin: {e}"))?;
 
         let converted = convert_bytes(&buf, None, &args, args.extract_images.clone(), None)?;
         let stdout = io::stdout();

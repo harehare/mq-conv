@@ -229,3 +229,33 @@ fn pages_selects_pdf_pages_through_the_cli() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn oversized_input_is_rejected() {
+    let dir = scratch("input-size");
+    std::fs::write(dir.join("a.org"), "* Title\n").unwrap();
+
+    let out = run(&dir, &["a.org", "--max-input-size", "4"]);
+    assert!(!out.status.success());
+    // The report is wrapped to the terminal width, also after hyphens.
+    let err: String = stderr(&out)
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '│')
+        .collect();
+    assert!(err.contains("8bytes"), "{err}");
+    assert!(err.contains("--max-input-size"), "{err}");
+
+    for limit in ["8", "0"] {
+        let out = run(&dir, &["a.org", "--max-input-size", limit]);
+        assert!(out.status.success(), "{limit}: {}", stderr(&out));
+    }
+
+    let out = Command::new(env!("CARGO_BIN_EXE_mq-conv"))
+        .args(["--format", "org", "--max-input-size", "4"])
+        .stdin(std::fs::File::open(dir.join("a.org")).unwrap())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("stdin"), "{}", stderr(&out));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

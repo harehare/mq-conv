@@ -4,10 +4,29 @@ use crate::converter::Converter;
 use crate::document::{Block, Document};
 use crate::error::{Error, Result};
 use crate::formats::media::format_size;
+use crate::metadata::Metadata;
 
 pub struct ImageConverter;
 
 impl Converter for ImageConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        let Ok(exif) = exif::Reader::new().read_from_container(&mut Cursor::new(input)) else {
+            return Metadata::default();
+        };
+        let ascii = |tag| match &exif.get_field(tag, exif::In::PRIMARY)?.value {
+            exif::Value::Ascii(parts) => parts
+                .first()
+                .map(|p| String::from_utf8_lossy(p).into_owned()),
+            _ => None,
+        };
+        Metadata {
+            author: ascii(exif::Tag::Artist),
+            description: ascii(exif::Tag::ImageDescription),
+            created: ascii(exif::Tag::DateTimeOriginal).map(|d| exif_date(&d)),
+            ..Default::default()
+        }
+    }
+
     fn format_name(&self) -> &'static str {
         "image"
     }
@@ -55,6 +74,14 @@ impl Converter for ImageConverter {
         }
 
         doc.write_markdown(writer)
+    }
+}
+
+/// `YYYY:MM:DD HH:MM:SS` → `YYYY-MM-DDTHH:MM:SS`; anything else as it is.
+fn exif_date(value: &str) -> String {
+    match value.split_once(' ') {
+        Some((date, time)) if date.len() == 10 => format!("{}T{time}", date.replace(':', "-")),
+        _ => value.to_string(),
     }
 }
 

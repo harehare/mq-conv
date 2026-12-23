@@ -20,6 +20,7 @@
 - [Layout-aware PDF parsing](https://conv.mqlang.org/book/guide/how-it-works.html): columns, headings, lists, ruled and borderless tables, CJK fonts
 - [Many formats](https://conv.mqlang.org/book/guide/formats.html): documents, markup, spreadsheets, data, media, archives
 - [Built-in mq queries](https://conv.mqlang.org/book/guide/queries.html), [token budgeting](https://conv.mqlang.org/book/guide/tokens.html) and [page selection](https://conv.mqlang.org/book/guide/pages.html)
+- [YAML front matter](https://conv.mqlang.org/book/guide/front-matter.html) from document metadata, for RAG and knowledge bases
 - [Image extraction and OCR](https://conv.mqlang.org/book/guide/images-ocr.html), [Any input to docx, HTML, EPUB and more](https://conv.mqlang.org/book/guide/markdown-out.html)
 - Parallel conversion and per-format [feature flags](https://conv.mqlang.org/book/reference/features.html)
 
@@ -46,6 +47,7 @@ mq-conv report.pdf --pages 3-5                    # selected pages only
 mq-conv report.pdf -q '.h2'                       # print what an mq query selects
 mq-conv book.pdf --max-tokens 4000                # prompt-sized chunk, with a resume cursor
 mq-conv report.pdf --extract-images ./img         # keep embedded images
+mq-conv report.pdf --front-matter                 # YAML front matter from the metadata
 mq conv document.docx | mq -A 'section::section("Summary")'   # pipe into mq
 ```
 

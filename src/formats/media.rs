@@ -252,6 +252,34 @@ pub fn extract_related_images(
     out
 }
 
+/// The title, artist and other tags of an audio or video file.
+#[cfg(any(feature = "audio", feature = "video"))]
+pub(crate) fn tag_metadata(input: &[u8]) -> crate::metadata::Metadata {
+    use lofty::file::TaggedFileExt;
+    use lofty::probe::Probe;
+    use lofty::tag::{Accessor, ItemKey};
+
+    let file = Probe::new(std::io::Cursor::new(input))
+        .guess_file_type()
+        .ok()
+        .and_then(|probe| probe.read().ok());
+    let Some(tag) = file
+        .as_ref()
+        .and_then(|f| f.primary_tag().or_else(|| f.first_tag()))
+    else {
+        return Default::default();
+    };
+    let get = |key| tag.get_string(key).map(str::to_string);
+    crate::metadata::Metadata {
+        title: tag.title().map(|t| t.into_owned()),
+        author: get(ItemKey::TrackArtist),
+        album: get(ItemKey::AlbumTitle),
+        genre: get(ItemKey::Genre),
+        date: get(ItemKey::RecordingDate).or_else(|| get(ItemKey::Year)),
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

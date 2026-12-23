@@ -14,10 +14,33 @@ use crate::converter::{ConvertOptions, Converter};
 use crate::document::{Block, Document, Inline};
 use crate::error::{Error, Result};
 use crate::formats::media::MediaWriter;
+use crate::metadata::Metadata;
 
 pub struct IpynbConverter;
 
 impl Converter for IpynbConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        let Ok(notebook) = serde_json::from_slice::<Value>(input) else {
+            return Metadata::default();
+        };
+        let authors: Vec<&str> = notebook
+            .pointer("/metadata/authors")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a.get("name").and_then(Value::as_str))
+            .collect();
+        Metadata {
+            title: notebook
+                .pointer("/metadata/title")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            author: Some(authors.join(", ")),
+            language: language_of(&notebook),
+            ..Default::default()
+        }
+    }
+
     fn format_name(&self) -> &'static str {
         "ipynb"
     }

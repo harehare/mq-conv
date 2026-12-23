@@ -1,4 +1,5 @@
 use crate::error::{Error, Result};
+use crate::metadata::Metadata;
 use std::io::Write;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -109,6 +110,12 @@ pub trait Converter {
         _options: &ConvertOptions,
     ) -> Result<()> {
         self.convert(input, writer)
+    }
+
+    /// What `input` says about itself. Input that cannot be read, and formats
+    /// without metadata, give an empty result.
+    fn metadata(&self, _input: &[u8]) -> Metadata {
+        Metadata::default()
     }
 
     fn format_name(&self) -> &'static str;

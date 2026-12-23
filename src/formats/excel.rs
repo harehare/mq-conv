@@ -6,10 +6,23 @@ use crate::converter::{ConvertOptions, Converter};
 use crate::document::{Block as DocBlock, Document, Inline};
 use crate::error::{Error, Result};
 use crate::formats::zipguard;
+use crate::metadata::Metadata;
 
 pub struct ExcelConverter;
 
 impl Converter for ExcelConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        let meta = crate::formats::docprops::ooxml(input);
+        let mut meta = if meta == Metadata::default() {
+            crate::formats::docprops::opendocument(input)
+        } else {
+            meta
+        };
+        // Spreadsheets have sheets, not pages.
+        meta.pages = None;
+        meta
+    }
+
     fn format_name(&self) -> &'static str {
         "excel"
     }

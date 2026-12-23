@@ -9,10 +9,15 @@ use crate::converter::Converter;
 use crate::document::{Block, Document};
 use crate::error::{Error, Result};
 use crate::formats::media::format_size;
+use crate::metadata::Metadata;
 
 pub struct AudioConverter;
 
 impl Converter for AudioConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        crate::formats::media::tag_metadata(input)
+    }
+
     fn format_name(&self) -> &'static str {
         "audio"
     }

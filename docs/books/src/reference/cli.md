@@ -13,6 +13,7 @@ Options:
       --ocr-lang <OCR_LANG>      Tesseract language for OCR, e.g. "jpn" or "eng+jpn" [default: eng]
   -q, --query <QUERY>            Run an mq query over the converted Markdown and print its result
       --pages <PAGES>            Convert only these PDF pages, slides, sheets or EPUB/MOBI chapters, e.g. "3", "2-5", "7-" or "1,4-6"
+      --front-matter             Start the Markdown with YAML front matter built from the input's metadata
       --formulas                 List spreadsheet formulas (Excel, ODS) after each sheet, besides the values
       --extract-images <DIR>     Extract embedded images (PDF, DOCX, PPTX, ODT, ODP, IPYNB, EPUB, MOBI) into DIR and link them
       --max-tokens <N>           Emit at most ~N tokens, cut at block boundaries (single input)

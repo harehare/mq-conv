@@ -26,7 +26,7 @@ audio = ["dep:lofty"]
 default = ["documents", "markup", "writers", "media", "sqlite", "query"]
 eml = ["dep:mail-parser"]
 epub = ["dep:zip", "dep:quick-xml"]
-excel = ["dep:calamine", "dep:zip"]
+excel = ["dep:calamine", "dep:zip", "dep:quick-xml"]
 image = ["dep:image", "dep:kamadak-exif"]
 ipynb = ["dep:serde_json"]
 markdown_asciidoc = []
@@ -110,3 +110,6 @@ opt-level = "z"
 # Unwind so that a panic on one input does not end a multi-file run.
 panic = "unwind"
 strip = true
+
+[lints.clippy]
+mod_module_files = "deny"

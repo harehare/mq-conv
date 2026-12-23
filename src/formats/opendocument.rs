@@ -17,6 +17,7 @@ use crate::error::{Error, Result};
 use crate::formats::media::MediaWriter;
 use crate::formats::xmlutil::entity_text;
 use crate::formats::zipguard;
+use crate::metadata::Metadata;
 
 pub struct OdtConverter;
 pub struct OdpConverter;
@@ -29,6 +30,10 @@ fn err(format: &'static str, message: impl ToString) -> Error {
 }
 
 impl Converter for OdtConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        crate::formats::docprops::opendocument(input)
+    }
+
     fn format_name(&self) -> &'static str {
         "odt"
     }
@@ -56,6 +61,10 @@ impl Converter for OdtConverter {
 }
 
 impl Converter for OdpConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        crate::formats::docprops::opendocument(input)
+    }
+
     fn format_name(&self) -> &'static str {
         "odp"
     }

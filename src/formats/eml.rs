@@ -11,10 +11,26 @@ use crate::converter::Converter;
 use crate::document::{Block, Document, Inline};
 use crate::error::{Error, Result};
 use crate::formats::media::format_size;
+use crate::metadata::Metadata;
 
 pub struct EmlConverter;
 
 impl Converter for EmlConverter {
+    fn metadata(&self, input: &[u8]) -> Metadata {
+        let Some(message) = MessageParser::default()
+            .parse(input)
+            .filter(has_mail_headers)
+        else {
+            return Metadata::default();
+        };
+        Metadata {
+            title: message.subject().map(str::to_string),
+            author: message.from().map(mailboxes),
+            date: message.date().map(|d| d.to_rfc3339()),
+            ..Default::default()
+        }
+    }
+
     fn format_name(&self) -> &'static str {
         "eml"
     }
@@ -96,6 +112,26 @@ fn header_fields(message: &Message) -> Vec<(&'static str, Vec<Inline>)> {
         fields.push(("Date", vec![Inline::Text(date.to_rfc3339())]));
     }
     fields
+}
+
+/// `Name <address>` for each mailbox, as plain text.
+fn mailboxes(list: AddressList) -> String {
+    let mut out = Vec::new();
+    let mut push = |name: Option<&str>, address: Option<&str>| match (name, address) {
+        (Some(name), Some(address)) => out.push(format!("{name} <{address}>")),
+        (name, address) => out.extend(name.or(address).map(str::to_string)),
+    };
+    for entry in list.iter() {
+        match entry {
+            Address::Mailbox(m) => push(m.name(), m.address()),
+            Address::Group(g) => {
+                for m in g.mailboxes() {
+                    push(m.name(), m.address());
+                }
+            }
+        }
+    }
+    out.join(", ")
 }
 
 /// `[Name](mailto:address)` for each mailbox, groups flattened.

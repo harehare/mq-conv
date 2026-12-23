@@ -54,6 +54,11 @@ struct Args {
     #[arg(long)]
     formulas: bool,
 
+    /// Start the Markdown with YAML front matter: the title, author, dates,
+    /// page count and other metadata the input has, its file name and format.
+    #[arg(long)]
+    front_matter: bool,
+
     /// Stylesheet applied on top of the built-in one (with --to pdf)
     #[arg(long, value_name = "FILE")]
     css: Option<PathBuf>,
@@ -183,6 +188,8 @@ fn resolve_converter(
 
 /// Converted Markdown (or other target format) plus the output file extension.
 struct Converted {
+    /// Written before the output, and before every chunk of it.
+    front_matter: String,
     bytes: Vec<u8>,
     extension: &'static str,
     /// False for binary targets (DOCX, EPUB), which must be written verbatim.
@@ -259,7 +266,23 @@ fn convert_bytes(
         }
         bytes = apply_query(query, bytes, detected, filename)?;
     }
+    let mut front_matter = String::new();
+    if args.front_matter {
+        if converter.output_extension() != "md" {
+            return Err(miette::miette!(
+                "--front-matter needs Markdown output, but this input is converted to .{}",
+                converter.output_extension()
+            ));
+        }
+        let mut meta = resolve_converter(detected, &args.ocr_lang)
+            .map_err(|e| miette::miette!("{e}"))?
+            .metadata(input);
+        meta.source = filename.map(str::to_string);
+        meta.format = Some(detected.to_string());
+        front_matter = format!("{}\n", meta.to_front_matter());
+    }
     Ok(Converted {
+        front_matter,
         bytes,
         extension: converter.output_extension(),
         is_text: converter.is_text_output(),
@@ -288,6 +311,9 @@ fn write_budgeted(
     args: &Args,
     writer: &mut dyn Write,
 ) -> miette::Result<()> {
+    writer
+        .write_all(converted.front_matter.as_bytes())
+        .into_diagnostic()?;
     if args.max_tokens.is_none() && args.cursor == 0 {
         writer.write_all(&converted.bytes).into_diagnostic()?;
         return Ok(());
@@ -299,8 +325,16 @@ fn write_budgeted(
         ));
     }
     let text = String::from_utf8_lossy(&converted.bytes);
-    let chunk = budget::take_chunk(&text, args.cursor, args.max_tokens)
-        .map_err(|e| miette::miette!("{e}"))?;
+    // The front matter counts against the budget; the cursor is an offset into
+    // the Markdown alone, so it does not depend on --front-matter.
+    let reserved = if converted.front_matter.is_empty() {
+        0
+    } else {
+        budget::estimate_tokens(&converted.front_matter)
+    };
+    let max_tokens = args.max_tokens.map(|max| max.saturating_sub(reserved));
+    let chunk =
+        budget::take_chunk(&text, args.cursor, max_tokens).map_err(|e| miette::miette!("{e}"))?;
     writer.write_all(chunk.text.as_bytes()).into_diagnostic()?;
     if let Some(next) = chunk.next_cursor {
         if !chunk.text.ends_with('\n') {
@@ -361,6 +395,11 @@ fn main() -> miette::Result<()> {
             args.files.len()
         ));
     }
+    if args.front_matter && args.to.is_some() {
+        return Err(miette::miette!(
+            "--front-matter is part of Markdown output and cannot be combined with --to"
+        ));
+    }
     if args.css.is_some() && !matches!(args.to, Some(ToArg::Pdf)) {
         return Err(miette::miette!("--css is only valid with --to pdf"));
     }
@@ -404,14 +443,17 @@ fn main() -> miette::Result<()> {
             let converted = result
                 .ok_or_else(|| miette::miette!("{}: conversion panicked", path.display()))??;
             let out_path = output_dir.join(format!("{}.{}", file_stem(path), converted.extension));
-            fs::write(&out_path, &converted.bytes).into_diagnostic()?;
+            let bytes = [converted.front_matter.as_bytes(), &converted.bytes].concat();
+            fs::write(&out_path, bytes).into_diagnostic()?;
         }
     } else {
         let stdout = io::stdout();
         let mut writer = BufWriter::new(stdout.lock());
         for (i, (path, result)) in args.files.iter().zip(results).enumerate() {
+            // Front matter already opens each document with `---`.
             if i > 0 {
-                writeln!(writer, "\n---\n").into_diagnostic()?;
+                let separator = if args.front_matter { "" } else { "\n---\n" };
+                writeln!(writer, "{separator}").into_diagnostic()?;
             }
             let converted = result
                 .ok_or_else(|| miette::miette!("{}: conversion panicked", path.display()))??;

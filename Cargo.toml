@@ -110,3 +110,6 @@ opt-level = "z"
 # Unwind so that a panic on one input does not end a multi-file run.
 panic = "unwind"
 strip = true
+
+[lints.clippy]
+mod_module_files = "deny"

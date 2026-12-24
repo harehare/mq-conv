@@ -83,7 +83,7 @@ thiserror = "2"
 calamine = {version = "0.40", optional = true}
 docx-rs = {version = "0.4", optional = true}
 encoding_rs = {version = "0.8", optional = true}
-epub-builder = {version = "0.8", optional = true}
+epub-builder = {version = "0.9", optional = true}
 flate2 = {version = "1", optional = true}
 image = {version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"]}
 kamadak-exif = {version = "0.6", optional = true}

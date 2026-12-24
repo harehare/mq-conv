@@ -37,74 +37,87 @@ impl Converter for ExcelConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
-        zipguard::check(input, "excel")?;
-        let cursor = Cursor::new(input);
-        let mut workbook = open_workbook_auto_from_rs(cursor).map_err(|e| Error::Conversion {
-            format: "excel",
-            message: e.to_string(),
-        })?;
+        build_document(input, options)?.write_markdown(writer)
+    }
 
-        let sheet_names: Vec<String> = workbook.sheet_names().to_vec();
-        options.check_pages("excel", "sheet", sheet_names.len())?;
+    fn document(&self, input: &[u8], options: &ConvertOptions) -> Option<Result<Document>> {
+        Some(build_document(input, options))
+    }
+}
 
-        let mut doc = Document::new();
-        for (idx, name) in sheet_names.iter().enumerate() {
-            // Sheets are numbered by position; unselected ones are never read.
-            if !options.is_selected(idx as u32 + 1) {
-                continue;
+fn build_document(input: &[u8], options: &ConvertOptions) -> Result<Document> {
+    zipguard::check(input, "excel")?;
+    let cursor = Cursor::new(input);
+    let mut workbook = open_workbook_auto_from_rs(cursor).map_err(|e| Error::Conversion {
+        format: "excel",
+        message: e.to_string(),
+    })?;
+
+    let sheet_names: Vec<String> = workbook.sheet_names().to_vec();
+    options.check_pages("excel", "sheet", sheet_names.len())?;
+
+    let mut doc = Document::new();
+    for (idx, name) in sheet_names.iter().enumerate() {
+        // Sheets are numbered by position; unselected ones are never read.
+        if !options.is_selected(idx as u32 + 1) {
+            continue;
+        }
+        let range = workbook
+            .worksheet_range(name)
+            .map_err(|e| Error::Conversion {
+                format: "excel",
+                message: e.to_string(),
+            })?;
+
+        doc.push(DocBlock::Page(Some(crate::document::Page {
+            number: idx as u32 + 1,
+            name: Some(name.clone()),
+            size: None,
+        })));
+        doc.push(DocBlock::heading(1, name));
+        match workbook.sheets_metadata().get(idx).map(|s| s.visible) {
+            Some(SheetVisible::Hidden) => doc.push(DocBlock::emphasized("Hidden sheet")),
+            Some(SheetVisible::VeryHidden) => {
+                doc.push(DocBlock::emphasized("Very hidden sheet"));
             }
-            let range = workbook
-                .worksheet_range(name)
-                .map_err(|e| Error::Conversion {
-                    format: "excel",
-                    message: e.to_string(),
-                })?;
+            _ => {}
+        }
 
-            doc.push(DocBlock::heading(1, name));
-            match workbook.sheets_metadata().get(idx).map(|s| s.visible) {
-                Some(SheetVisible::Hidden) => doc.push(DocBlock::emphasized("Hidden sheet")),
-                Some(SheetVisible::VeryHidden) => {
-                    doc.push(DocBlock::emphasized("Very hidden sheet"));
-                }
-                _ => {}
-            }
+        let rows: Vec<Vec<String>> = range
+            .rows()
+            .map(|row| row.iter().map(format_cell).collect())
+            .collect();
 
-            let rows: Vec<Vec<String>> = range
-                .rows()
-                .map(|row| row.iter().map(format_cell).collect())
-                .collect();
+        let blocks = split_into_blocks(rows);
+        if blocks.is_empty() {
+            doc.push(DocBlock::emphasized("Empty sheet"));
+            continue;
+        }
+        let formulas = if options.formulas {
+            workbook.worksheet_formula(name).ok()
+        } else {
+            None
+        };
 
-            let blocks = split_into_blocks(rows);
-            if blocks.is_empty() {
-                doc.push(DocBlock::emphasized("Empty sheet"));
-                continue;
-            }
-            let formulas = if options.formulas {
-                workbook.worksheet_formula(name).ok()
-            } else {
-                None
-            };
-
-            for block in blocks {
-                match classify_block(block) {
-                    Block::Table(rows) => doc.push(DocBlock::text_table(&rows)),
-                    Block::Text(lines) => {
-                        for line in lines.into_iter().filter(|l| !l.is_empty()) {
-                            doc.push(DocBlock::paragraph(line));
-                        }
+        for block in blocks {
+            match classify_block(block) {
+                Block::Table(rows) => doc.push(DocBlock::text_table(&rows)),
+                Block::Text(lines) => {
+                    for line in lines.into_iter().filter(|l| !l.is_empty()) {
+                        doc.push(DocBlock::paragraph(line));
                     }
                 }
             }
-            if let Some(table) = formulas.and_then(|f| formula_table(&f, &range)) {
-                doc.push(DocBlock::Paragraph(vec![Inline::Strong(vec![
-                    Inline::Text("Formulas".to_string()),
-                ])]));
-                doc.push(table);
-            }
         }
-
-        doc.write_markdown(writer)
+        if let Some(table) = formulas.and_then(|f| formula_table(&f, &range)) {
+            doc.push(DocBlock::Paragraph(vec![Inline::Strong(vec![
+                Inline::Text("Formulas".to_string()),
+            ])]));
+            doc.push(table);
+        }
     }
+
+    Ok(doc)
 }
 
 /// The cells that hold a formula as a `Cell | Formula | Value` table.

@@ -44,72 +44,85 @@ impl Converter for MobiConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
-        let mut media = MediaWriter::from_options(options);
-        let book = mobi::Mobi::new(input.to_vec()).map_err(|e| Error::Conversion {
-            format: "mobi",
-            message: e.to_string(),
-        })?;
-
-        if !matches!(book.encryption(), mobi::headers::Encryption::No) {
-            return Err(Error::Conversion {
-                format: "mobi",
-                message: "the book is DRM-protected and cannot be converted".into(),
-            });
-        }
-
-        let html = book.content_as_string_lossy();
-        let html = rewrite_images(&html);
-
-        // Chapters are the page-break separated parts that yield text,
-        // numbered in reading order. Numbering comes from the text alone, so a
-        // chapter keeps its number under any option.
-        let chapters: Vec<String> = split_chapters(&html)
-            .into_iter()
-            .map(html_to_markdown)
-            .filter(|text| !text.trim().is_empty())
-            .collect();
-        options.check_pages("mobi", "chapter", chapters.len())?;
-
-        let title = book.title();
-        let mut doc = Document::new();
-        doc.push(Block::heading(
-            1,
-            if title.trim().is_empty() {
-                "MOBI"
-            } else {
-                &title
-            },
-        ));
-        let language = format!("{:?}", book.language());
-        for (label, value) in [
-            ("Author", book.author()),
-            ("Language", Some(language).filter(|l| l != "Neutral")),
-            ("Publisher", book.publisher()),
-            ("Date", book.publish_date()),
-        ] {
-            if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
-                doc.push(Block::field(label, &value));
-            }
-        }
-        if let Some(description) = book.description().filter(|d| !d.trim().is_empty()) {
-            // The description is HTML in most books.
-            let description = html_to_markdown(&description);
-            doc.push(Block::Quote(vec![Block::paragraph(description.trim())]));
-        }
-
-        let images = book.image_records();
-        for (idx, text) in chapters.iter().enumerate() {
-            // Unselected chapters are skipped before any image is extracted.
-            if !options.is_selected(idx as u32 + 1) {
-                continue;
-            }
-            let text = resolve_images(text, &images, media.as_mut());
-            doc.push(Block::Rule);
-            doc.push(Block::Markdown(text));
-        }
-
-        doc.write_markdown(writer)
+        build_document(input, options)?.write_markdown(writer)
     }
+
+    fn document(&self, input: &[u8], options: &ConvertOptions) -> Option<Result<Document>> {
+        Some(build_document(input, options))
+    }
+}
+
+fn build_document(input: &[u8], options: &ConvertOptions) -> Result<Document> {
+    let mut media = MediaWriter::from_options(options);
+    let book = mobi::Mobi::new(input.to_vec()).map_err(|e| Error::Conversion {
+        format: "mobi",
+        message: e.to_string(),
+    })?;
+
+    if !matches!(book.encryption(), mobi::headers::Encryption::No) {
+        return Err(Error::Conversion {
+            format: "mobi",
+            message: "the book is DRM-protected and cannot be converted".into(),
+        });
+    }
+
+    let html = book.content_as_string_lossy();
+    let html = rewrite_images(&html);
+
+    // Chapters are the page-break separated parts that yield text,
+    // numbered in reading order. Numbering comes from the text alone, so a
+    // chapter keeps its number under any option.
+    let chapters: Vec<String> = split_chapters(&html)
+        .into_iter()
+        .map(html_to_markdown)
+        .filter(|text| !text.trim().is_empty())
+        .collect();
+    options.check_pages("mobi", "chapter", chapters.len())?;
+
+    let title = book.title();
+    let mut doc = Document::new();
+    doc.push(Block::heading(
+        1,
+        if title.trim().is_empty() {
+            "MOBI"
+        } else {
+            &title
+        },
+    ));
+    let language = format!("{:?}", book.language());
+    for (label, value) in [
+        ("Author", book.author()),
+        ("Language", Some(language).filter(|l| l != "Neutral")),
+        ("Publisher", book.publisher()),
+        ("Date", book.publish_date()),
+    ] {
+        if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
+            doc.push(Block::field(label, &value));
+        }
+    }
+    if let Some(description) = book.description().filter(|d| !d.trim().is_empty()) {
+        // The description is HTML in most books.
+        let description = html_to_markdown(&description);
+        doc.push(Block::Quote(vec![Block::paragraph(description.trim())]));
+    }
+
+    let images = book.image_records();
+    for (idx, text) in chapters.iter().enumerate() {
+        // Unselected chapters are skipped before any image is extracted.
+        if !options.is_selected(idx as u32 + 1) {
+            continue;
+        }
+        let text = resolve_images(text, &images, media.as_mut());
+        doc.push(Block::Rule);
+        doc.push(Block::Page(Some(crate::document::Page {
+            number: idx as u32 + 1,
+            name: None,
+            size: None,
+        })));
+        doc.push(Block::Markdown(text));
+    }
+
+    Ok(doc)
 }
 
 /// Split the book HTML at its `<mbp:pagebreak/>` markers.

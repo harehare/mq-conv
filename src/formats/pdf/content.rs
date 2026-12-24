@@ -81,6 +81,7 @@ pub struct LinkRect {
 
 #[derive(Default)]
 pub struct PageContent {
+    pub width: f32,
     pub height: f32,
     pub glyphs: Vec<Glyph>,
     pub rules: Vec<Rule>,
@@ -118,7 +119,7 @@ fn rect_of(doc: &Document, obj: &Object) -> Option<[f32; 4]> {
 }
 
 /// Matrix mapping default user space to the top-left device space.
-fn base_matrix(doc: &Document, page_id: ObjectId) -> (Matrix, f32) {
+fn base_matrix(doc: &Document, page_id: ObjectId) -> (Matrix, [f32; 2]) {
     let [llx, lly, urx, ury] = inherited(doc, page_id, b"CropBox")
         .or_else(|| inherited(doc, page_id, b"MediaBox"))
         .and_then(|o| rect_of(doc, o))
@@ -129,16 +130,17 @@ fn base_matrix(doc: &Document, page_id: ObjectId) -> (Matrix, f32) {
         .unwrap_or(0);
     let (w, h) = (urx - llx, ury - lly);
     match rotate {
-        90 => (Matrix([0.0, 1.0, 1.0, 0.0, -lly, -llx]), w),
-        180 => (Matrix([-1.0, 0.0, 0.0, 1.0, urx, -lly]), h),
-        270 => (Matrix([0.0, -1.0, -1.0, 0.0, ury, urx]), w),
-        _ => (Matrix([1.0, 0.0, 0.0, -1.0, -llx, ury]), h),
+        90 => (Matrix([0.0, 1.0, 1.0, 0.0, -lly, -llx]), [h, w]),
+        180 => (Matrix([-1.0, 0.0, 0.0, 1.0, urx, -lly]), [w, h]),
+        270 => (Matrix([0.0, -1.0, -1.0, 0.0, ury, urx]), [h, w]),
+        _ => (Matrix([1.0, 0.0, 0.0, -1.0, -llx, ury]), [w, h]),
     }
 }
 
 pub fn extract_page(doc: &Document, page_id: ObjectId, fonts: &FontCache) -> PageContent {
-    let (base, height) = base_matrix(doc, page_id);
+    let (base, [width, height]) = base_matrix(doc, page_id);
     let mut page = PageContent {
+        width,
         height,
         ..Default::default()
     };

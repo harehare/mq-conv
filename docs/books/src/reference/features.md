@@ -13,7 +13,7 @@ Features come in groups. The default build enables `documents`, `markup`, `write
 | `documents` | `excel`, `pdf`, `powerpoint`, `word`, `epub`, `mobi`, `zip`, `ipynb`, `eml`, `opendocument`, `rtf` |
 | `markup` | `rst`, `org`, `mediawiki`, `asciidoc` |
 | `media` | `image`, `audio`, `video`, `tar` |
-| `writers` | every `markdown_*` output target for `--to` |
+| `writers` | every `markdown_*` output target for `--to`, and `blocks` |
 | `sqlite` | SQLite databases (about 0.9 MB, needs a C library) |
 | `query` | `-q` (about 2 MB) |
 | `ocr` | Tesseract OCR (not default; needs Tesseract installed) |

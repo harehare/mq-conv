@@ -293,3 +293,118 @@ fn front_matter_carries_metadata_into_every_output() {
     assert!(!run(&dir, &["b.md", "--front-matter"]).status.success());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+fn blocks_of(dir: &Path, args: &[&str]) -> serde_json::Value {
+    let out = run(dir, args);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn zip_of(entries: &[(&str, String)]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, data) in entries {
+        zip.start_file(*name, opts).unwrap();
+        zip.write_all(data.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn blocks_of_markdown_are_typed_and_have_no_page() {
+    let dir = scratch("blocks-markdown");
+    let markdown = "# Title\n\nSome *styled* text\nover two lines.\n\n- a\n  - b\n\n\
+                    | h | i |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn x() {}\n```\n";
+    std::fs::write(dir.join("in.md"), markdown).unwrap();
+
+    let json = blocks_of(&dir, &["in.md", "--to", "blocks"]);
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["source"]["format"], "markdown");
+    assert!(json["page_unit"].is_null());
+    assert_eq!(
+        json["blocks"],
+        serde_json::json!([
+            { "type": "heading", "text": "Title", "level": 1 },
+            { "type": "paragraph", "text": "Some styled text\nover two lines." },
+            { "type": "list", "text": "a\nb", "ordered": false,
+              "items": [{ "depth": 0, "text": "a" }, { "depth": 1, "text": "b" }] },
+            { "type": "table", "text": "h | i\n1 | 2", "rows": [["h", "i"], ["1", "2"]] },
+            { "type": "code", "text": "fn x() {}", "lang": "rust" },
+        ])
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn blocks_keep_slide_numbers_of_the_deck() {
+    let dir = scratch("blocks-pptx");
+    let slide = |text: &str| {
+        format!(
+            r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:txBody>
+<a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#
+        )
+    };
+    let deck = zip_of(&[
+        ("ppt/slides/slide1.xml", slide("one")),
+        ("ppt/slides/slide2.xml", slide("two")),
+        ("ppt/slides/slide3.xml", slide("three")),
+    ]);
+    std::fs::write(dir.join("deck.pptx"), deck).unwrap();
+
+    let json = blocks_of(&dir, &["deck.pptx", "--to", "blocks", "--pages", "2-"]);
+    assert_eq!(json["page_unit"], "slide");
+    assert_eq!(
+        json["pages"],
+        serde_json::json!([{ "number": 2 }, { "number": 3 }])
+    );
+    let blocks = json["blocks"].as_array().unwrap();
+    // The rule that separates slides in Markdown is not a block.
+    assert!(blocks.iter().all(|b| b["type"] != "rule"), "{json}");
+    let pages: Vec<_> = blocks
+        .iter()
+        .map(|b| (b["text"].as_str().unwrap(), b["page"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        pages,
+        [("Slide 2", 2), ("two", 2), ("Slide 3", 3), ("three", 3)]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn blocks_of_a_pdf_are_placed_on_their_page() {
+    let dir = scratch("blocks-pdf");
+    let pdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pdf/sample_ja.pdf");
+
+    let json = blocks_of(&dir, &[pdf.to_str().unwrap(), "--to", "blocks"]);
+    assert_eq!(json["page_unit"], "page");
+    assert_eq!(
+        json["pages"],
+        serde_json::json!([{ "number": 1, "width": 400.0, "height": 300.0 }])
+    );
+    let body = json["blocks"].as_array().unwrap().last().unwrap();
+    assert_eq!(body["page"], 1);
+    let bbox: Vec<f64> = body["bbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    assert!(bbox[0] < bbox[2] && bbox[1] < bbox[3], "{bbox:?}");
+    // The title and metadata come from the file, not from a page.
+    assert!(json["blocks"][0].get("page").is_none(), "{json}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn blocks_reject_a_token_budget() {
+    let dir = scratch("blocks-budget");
+    std::fs::write(dir.join("in.md"), "# T\n").unwrap();
+    let out = run(&dir, &["in.md", "--to", "blocks", "--max-tokens", "10"]);
+    assert!(!out.status.success());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

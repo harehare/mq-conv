@@ -1,3 +1,4 @@
+use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::metadata::Metadata;
 use std::io::Write;
@@ -110,6 +111,12 @@ pub trait Converter {
         _options: &ConvertOptions,
     ) -> Result<()> {
         self.convert(input, writer)
+    }
+
+    /// The document model of `input`, with its page markers. `None` for
+    /// converters that only offer Markdown.
+    fn document(&self, _input: &[u8], _options: &ConvertOptions) -> Option<Result<Document>> {
+        None
     }
 
     /// What `input` says about itself. Input that cannot be read, and formats

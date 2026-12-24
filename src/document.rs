@@ -16,6 +16,20 @@ pub struct Document {
     pub blocks: Vec<Block>,
 }
 
+/// Where the blocks of a page (slide, sheet, chapter) come from.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Page {
+    /// 1-based number in the source, whatever `--pages` skips.
+    pub number: u32,
+    /// The name the source gives it, such as a sheet name.
+    pub name: Option<String>,
+    /// Width and height in PDF points.
+    pub size: Option<[f32; 2]>,
+}
+
+/// A rectangle `[x0, y0, x1, y1]` on a page, from its top-left corner.
+pub type BBox = [f32; 4];
+
 /// A block-level element.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
@@ -49,6 +63,10 @@ pub enum Block {
         label: String,
         content: Vec<Block>,
     },
+    /// The blocks that follow are on this page, or on none. Writes no Markdown.
+    Page(Option<Page>),
+    /// Where the next block is on its page. Writes no Markdown.
+    Position(BBox),
 }
 
 /// An inline element.
@@ -319,6 +337,7 @@ fn render_block(block: &Block) -> String {
         Block::Markdown(text) => format!("{}\n", text.trim()),
         Block::Table(rows) => render_table(rows),
         Block::Footnote { label, content } => render_footnote(label, content),
+        Block::Page(_) | Block::Position(_) => String::new(),
     }
 }
 

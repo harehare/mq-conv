@@ -123,6 +123,9 @@ enum ToArg {
     Org,
     Epub,
     Json,
+    /// Typed blocks with page numbers, as versioned JSON
+    #[cfg(feature = "blocks")]
+    Blocks,
     Docx,
     Pdf,
 }
@@ -138,6 +141,8 @@ impl From<ToArg> for Format {
             ToArg::Org => Format::MarkdownOrg,
             ToArg::Epub => Format::MarkdownEpub,
             ToArg::Json => Format::MarkdownJsonAst,
+            #[cfg(feature = "blocks")]
+            ToArg::Blocks => unreachable!("blocks are not written from Markdown"),
             ToArg::Docx => Format::MarkdownDocx,
             ToArg::Pdf => Format::MarkdownPdf,
         }
@@ -249,6 +254,24 @@ fn convert_bytes(
             .map_err(|e| miette::miette!("{e}"))?;
         Ok((bytes, converter))
     };
+    #[cfg(feature = "blocks")]
+    if matches!(args.to, Some(ToArg::Blocks)) {
+        let converter =
+            resolve_converter(detected, &args.ocr_lang).map_err(|e| miette::miette!("{e}"))?;
+        return Ok(Converted {
+            front_matter: String::new(),
+            bytes: mq_conv::blocks::convert(
+                converter.as_ref(),
+                detected,
+                filename,
+                input,
+                &options,
+            )
+            .map_err(|e| miette::miette!("{e}"))?,
+            extension: "json",
+            is_text: true,
+        });
+    }
     // With `--to`, any input is converted to Markdown first (Markdown input is
     // already that) and then written in the target format.
     let (mut bytes, converter) = match args.to.as_ref() {
@@ -400,6 +423,12 @@ fn main() -> miette::Result<()> {
             "--front-matter is part of Markdown output and cannot be combined with --to"
         ));
     }
+    #[cfg(feature = "blocks")]
+    if matches!(args.to, Some(ToArg::Blocks)) && (args.max_tokens.is_some() || args.cursor > 0) {
+        return Err(miette::miette!(
+            "--max-tokens and --cursor would cut the JSON of --to blocks apart"
+        ));
+    }
     if args.css.is_some() && !matches!(args.to, Some(ToArg::Pdf)) {
         return Err(miette::miette!("--css is only valid with --to pdf"));
     }
@@ -451,7 +480,12 @@ fn main() -> miette::Result<()> {
         let mut writer = BufWriter::new(stdout.lock());
         for (i, (path, result)) in args.files.iter().zip(results).enumerate() {
             // Front matter already opens each document with `---`.
-            if i > 0 {
+            // JSON documents in a row are a stream that needs no separator.
+            #[cfg(feature = "blocks")]
+            let separated = !matches!(args.to, Some(ToArg::Blocks));
+            #[cfg(not(feature = "blocks"))]
+            let separated = true;
+            if i > 0 && separated {
                 let separator = if args.front_matter { "" } else { "\n---\n" };
                 writeln!(writer, "{separator}").into_diagnostic()?;
             }

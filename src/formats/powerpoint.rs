@@ -34,150 +34,163 @@ impl Converter for PowerPointConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
-        zipguard::check(input, "powerpoint")?;
-        let cursor = Cursor::new(input);
-        let mut archive = zip::ZipArchive::new(cursor).map_err(|e| Error::Conversion {
-            format: "powerpoint",
-            message: e.to_string(),
-        })?;
+        build_document(input, options)?.write_markdown(writer)
+    }
 
-        let mut slide_names: Vec<String> = Vec::new();
-        for i in 0..archive.len() {
-            if let Ok(entry) = archive.by_index(i) {
-                let Ok(name) = entry.name().map(|n| n.into_owned()) else {
-                    continue;
-                };
-                if name.starts_with("ppt/slides/slide") && name.ends_with(".xml") {
-                    slide_names.push(name);
-                }
+    fn document(&self, input: &[u8], options: &ConvertOptions) -> Option<Result<Document>> {
+        Some(build_document(input, options))
+    }
+}
+
+fn build_document(input: &[u8], options: &ConvertOptions) -> Result<Document> {
+    zipguard::check(input, "powerpoint")?;
+    let cursor = Cursor::new(input);
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| Error::Conversion {
+        format: "powerpoint",
+        message: e.to_string(),
+    })?;
+
+    let mut slide_names: Vec<String> = Vec::new();
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            let Ok(name) = entry.name().map(|n| n.into_owned()) else {
+                continue;
+            };
+            if name.starts_with("ppt/slides/slide") && name.ends_with(".xml") {
+                slide_names.push(name);
             }
         }
+    }
 
-        slide_names.sort_by_key(|name| {
-            name.trim_start_matches("ppt/slides/slide")
-                .trim_end_matches(".xml")
-                .parse::<u32>()
-                .unwrap_or(0)
-        });
+    slide_names.sort_by_key(|name| {
+        name.trim_start_matches("ppt/slides/slide")
+            .trim_end_matches(".xml")
+            .parse::<u32>()
+            .unwrap_or(0)
+    });
 
-        options.check_pages("powerpoint", "slide", slide_names.len())?;
+    options.check_pages("powerpoint", "slide", slide_names.len())?;
 
-        // One writer for the whole deck so image names stay unique across slides.
-        let mut media = MediaWriter::from_options(options);
-        let mut doc = Document::new();
+    // One writer for the whole deck so image names stay unique across slides.
+    let mut media = MediaWriter::from_options(options);
+    let mut doc = Document::new();
 
-        for (idx, slide_name) in slide_names.iter().enumerate() {
-            // Slide numbers stay those of the deck, whatever `--pages` skips.
-            if !options.is_selected(idx as u32 + 1) {
+    for (idx, slide_name) in slide_names.iter().enumerate() {
+        // Slide numbers stay those of the deck, whatever `--pages` skips.
+        if !options.is_selected(idx as u32 + 1) {
+            continue;
+        }
+        let xml = read_entry(&mut archive, slide_name)?;
+        let content = extract_slide_content(&xml)?;
+
+        if !doc.blocks.is_empty() {
+            doc.push(Block::Rule);
+        }
+        doc.push(Block::Page(Some(crate::document::Page {
+            number: idx as u32 + 1,
+            name: None,
+            size: None,
+        })));
+        let mut slide = Builder::default();
+
+        // The first shape is the slide title when it looks like one.
+        let title = content.shapes.first().filter(|s| s.is_title);
+        match title {
+            Some(first) => slide.push(Block::Heading {
+                level: 1,
+                content: join_paragraphs(&first.paragraphs),
+            }),
+            None => slide.push(Block::heading(1, format!("Slide {}", idx + 1))),
+        }
+
+        let content_shapes: Vec<_> = content.shapes[usize::from(title.is_some())..]
+            .iter()
+            .filter(|s| !s.paragraphs.is_empty())
+            .collect();
+
+        if content_shapes.is_empty() && content.tables.is_empty() && title.is_none() {
+            slide.push(Block::emphasized("Empty slide"));
+        }
+
+        for shape in &content_shapes {
+            if shape.is_subtitle {
+                let text = join_paragraphs(&shape.paragraphs);
+                if !text.is_empty() {
+                    slide.push(Block::Heading {
+                        level: 2,
+                        content: text,
+                    });
+                }
                 continue;
             }
-            let xml = read_entry(&mut archive, slide_name)?;
-            let content = extract_slide_content(&xml)?;
-
-            if !doc.blocks.is_empty() {
-                doc.push(Block::Rule);
-            }
-            let mut slide = Builder::default();
-
-            // The first shape is the slide title when it looks like one.
-            let title = content.shapes.first().filter(|s| s.is_title);
-            match title {
-                Some(first) => slide.push(Block::Heading {
-                    level: 1,
-                    content: join_paragraphs(&first.paragraphs),
-                }),
-                None => slide.push(Block::heading(1, format!("Slide {}", idx + 1))),
-            }
-
-            let content_shapes: Vec<_> = content.shapes[usize::from(title.is_some())..]
-                .iter()
-                .filter(|s| !s.paragraphs.is_empty())
-                .collect();
-
-            if content_shapes.is_empty() && content.tables.is_empty() && title.is_none() {
-                slide.push(Block::emphasized("Empty slide"));
-            }
-
-            for shape in &content_shapes {
-                if shape.is_subtitle {
-                    let text = join_paragraphs(&shape.paragraphs);
-                    if !text.is_empty() {
-                        slide.push(Block::Heading {
-                            level: 2,
-                            content: text,
-                        });
-                    }
+            for para in &shape.paragraphs {
+                let mut text = paragraph_inlines(para);
+                trim_inlines(&mut text);
+                if text.is_empty() {
                     continue;
                 }
-                for para in &shape.paragraphs {
-                    let mut text = paragraph_inlines(para);
-                    trim_inlines(&mut text);
-                    if text.is_empty() {
-                        continue;
-                    }
-                    if para.has_bullet {
-                        slide.item(para.level as usize, false, text);
-                    } else {
-                        slide.push(Block::Paragraph(text));
-                    }
+                if para.has_bullet {
+                    slide.item(para.level as usize, false, text);
+                } else {
+                    slide.push(Block::Paragraph(text));
                 }
             }
-
-            for table in &content.tables {
-                slide.push(Block::text_table(table));
-            }
-
-            // Pictures (only when an image directory was requested)
-            if let Some(media) = media.as_mut() {
-                let rels_name = slide_name.replace("ppt/slides/", "ppt/slides/_rels/") + ".rels";
-                if let Ok(rels_xml) = read_entry(&mut archive, &rels_name) {
-                    let rels = parse_relationships(&rels_xml);
-                    let images = extract_related_images(&mut archive, "ppt/slides/", &rels, media);
-                    for id in slide_image_ids(&xml) {
-                        if let Some(url) = images.get(&id) {
-                            slide.push(Block::Paragraph(vec![Inline::Image {
-                                url: url.clone(),
-                                alt: "image".to_string(),
-                            }]));
-                        }
-                    }
-                }
-            }
-
-            // Speaker notes
-            let notes_name = notes_slide_path(&mut archive, slide_name);
-            if let Ok(notes_xml) = read_entry(&mut archive, &notes_name) {
-                let notes = extract_slide_content(&notes_xml)?;
-                let mut lines: Vec<Vec<Inline>> = Vec::new();
-                for para in notes.shapes.iter().flat_map(|s| &s.paragraphs) {
-                    let plain = plain_text(para);
-                    if plain.trim().is_empty() || plain.trim().chars().all(|c| c.is_ascii_digit()) {
-                        continue;
-                    }
-                    let mut text = paragraph_inlines(para);
-                    trim_inlines(&mut text);
-                    lines.push(text);
-                }
-                if !lines.is_empty() {
-                    let mut note = vec![
-                        Inline::Strong(vec![Inline::Text("Notes".to_string())]),
-                        Inline::Text(": ".to_string()),
-                    ];
-                    for (i, line) in lines.into_iter().enumerate() {
-                        if i > 0 {
-                            note.push(Inline::Break);
-                        }
-                        note.extend(line);
-                    }
-                    slide.push(Block::Quote(vec![Block::Paragraph(note)]));
-                }
-            }
-
-            doc.extend(slide.finish().blocks);
         }
 
-        doc.write_markdown(writer)
+        for table in &content.tables {
+            slide.push(Block::text_table(table));
+        }
+
+        // Pictures (only when an image directory was requested)
+        if let Some(media) = media.as_mut() {
+            let rels_name = slide_name.replace("ppt/slides/", "ppt/slides/_rels/") + ".rels";
+            if let Ok(rels_xml) = read_entry(&mut archive, &rels_name) {
+                let rels = parse_relationships(&rels_xml);
+                let images = extract_related_images(&mut archive, "ppt/slides/", &rels, media);
+                for id in slide_image_ids(&xml) {
+                    if let Some(url) = images.get(&id) {
+                        slide.push(Block::Paragraph(vec![Inline::Image {
+                            url: url.clone(),
+                            alt: "image".to_string(),
+                        }]));
+                    }
+                }
+            }
+        }
+
+        // Speaker notes
+        let notes_name = notes_slide_path(&mut archive, slide_name);
+        if let Ok(notes_xml) = read_entry(&mut archive, &notes_name) {
+            let notes = extract_slide_content(&notes_xml)?;
+            let mut lines: Vec<Vec<Inline>> = Vec::new();
+            for para in notes.shapes.iter().flat_map(|s| &s.paragraphs) {
+                let plain = plain_text(para);
+                if plain.trim().is_empty() || plain.trim().chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                let mut text = paragraph_inlines(para);
+                trim_inlines(&mut text);
+                lines.push(text);
+            }
+            if !lines.is_empty() {
+                let mut note = vec![
+                    Inline::Strong(vec![Inline::Text("Notes".to_string())]),
+                    Inline::Text(": ".to_string()),
+                ];
+                for (i, line) in lines.into_iter().enumerate() {
+                    if i > 0 {
+                        note.push(Inline::Break);
+                    }
+                    note.extend(line);
+                }
+                slide.push(Block::Quote(vec![Block::Paragraph(note)]));
+            }
+        }
+
+        doc.extend(slide.finish().blocks);
     }
+
+    Ok(doc)
 }
 
 /// The notes part of a slide: the one its relationships name, else the

@@ -79,31 +79,45 @@ impl Converter for OdpConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
-        let (mut walker, content) = Walker::open(input, "odp", options)?;
-        let presentation = content
-            .find("office:body")
-            .and_then(|b| b.find("office:presentation"))
-            .ok_or_else(|| err("odp", "the document has no presentation body"))?;
-        let slides: Vec<&Elem> = presentation
-            .elems()
-            .filter(|e| e.name == "draw:page")
-            .collect();
-        options.check_pages("odp", "slide", slides.len())?;
-
-        let mut doc = Document::new();
-        for (idx, slide) in slides.iter().enumerate() {
-            // Slide numbers stay those of the deck, whatever `--pages` skips.
-            if !options.is_selected(idx as u32 + 1) {
-                continue;
-            }
-            if !doc.blocks.is_empty() {
-                doc.push(Block::Rule);
-            }
-            doc.extend(walker.slide(slide, idx + 1));
-        }
-        doc.extend(walker.defs);
-        doc.write_markdown(writer)
+        build_document(input, options)?.write_markdown(writer)
     }
+
+    fn document(&self, input: &[u8], options: &ConvertOptions) -> Option<Result<Document>> {
+        Some(build_document(input, options))
+    }
+}
+
+fn build_document(input: &[u8], options: &ConvertOptions) -> Result<Document> {
+    let (mut walker, content) = Walker::open(input, "odp", options)?;
+    let presentation = content
+        .find("office:body")
+        .and_then(|b| b.find("office:presentation"))
+        .ok_or_else(|| err("odp", "the document has no presentation body"))?;
+    let slides: Vec<&Elem> = presentation
+        .elems()
+        .filter(|e| e.name == "draw:page")
+        .collect();
+    options.check_pages("odp", "slide", slides.len())?;
+
+    let mut doc = Document::new();
+    for (idx, slide) in slides.iter().enumerate() {
+        // Slide numbers stay those of the deck, whatever `--pages` skips.
+        if !options.is_selected(idx as u32 + 1) {
+            continue;
+        }
+        if !doc.blocks.is_empty() {
+            doc.push(Block::Rule);
+        }
+        doc.push(Block::Page(Some(crate::document::Page {
+            number: idx as u32 + 1,
+            name: None,
+            size: None,
+        })));
+        doc.extend(walker.slide(slide, idx + 1));
+    }
+    doc.push(Block::Page(None));
+    doc.extend(walker.defs);
+    Ok(doc)
 }
 
 // ---------------------------------------------------------------------------

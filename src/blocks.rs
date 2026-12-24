@@ -20,20 +20,13 @@ pub fn convert(
     input: &[u8],
     options: &ConvertOptions,
 ) -> Result<Vec<u8>> {
-    // Markdown input has the format of the DOCX writer, which reads it.
-    let is_markdown = format == Format::MarkdownDocx;
-    let document = if is_markdown {
-        markdown_document(input.to_vec())?
-    } else if let Some(document) = converter.document(input, options) {
+    let document = if let Some(document) = converter.document(input, options) {
         document?
     } else {
         let mut markdown = Vec::new();
         converter.convert_with(input, &mut markdown, options)?;
         markdown_document(markdown)?
     };
-
-    let mut output = Output::default();
-    output.blocks(&document.blocks)?;
 
     let unit = match format {
         Format::Pdf => Some("page"),
@@ -42,11 +35,24 @@ pub fn convert(
         Format::Epub | Format::Mobi => Some("chapter"),
         _ => None,
     };
-    let format = if is_markdown {
-        "markdown".to_string()
-    } else {
-        format.to_string()
-    };
+    to_json(&document, &format.to_string(), unit, filename)
+}
+
+/// Like [`convert`] for Markdown input, which is read directly and so needs no
+/// converter.
+pub fn convert_markdown(filename: Option<&str>, input: &[u8]) -> Result<Vec<u8>> {
+    let document = markdown_document(input.to_vec())?;
+    to_json(&document, "markdown", None, filename)
+}
+
+fn to_json(
+    document: &Document,
+    format: &str,
+    unit: Option<&str>,
+    filename: Option<&str>,
+) -> Result<Vec<u8>> {
+    let mut output = Output::default();
+    output.blocks(&document.blocks)?;
     let json = json!({
         "schema_version": SCHEMA_VERSION,
         "source": { "file": filename, "format": format },
@@ -206,7 +212,8 @@ impl Output {
                     let ordered = first.ordered;
                     let mut items = vec![(usize::from(first.level), node_text(&first.values))];
                     while let Some(Node::List(next)) = nodes.peek()
-                        && (next.level > 0 || next.ordered == ordered)
+                        // The item index restarts where another list begins.
+                        && (next.level > 0 || (next.index > 0 && next.ordered == ordered))
                     {
                         items.push((usize::from(next.level), node_text(&next.values)));
                         nodes.next();
@@ -300,25 +307,71 @@ fn is_inline(node: &Node) -> bool {
     )
 }
 
-/// The text of parsed nodes without any marks.
+/// The text of parsed nodes without any marks. The nodes of a quote, footnote
+/// or list item are flat, so the blocks among them are told apart here.
 fn node_text(nodes: &[Node]) -> String {
-    nodes
-        .iter()
-        .map(|node| match node {
+    let mut out = String::new();
+    let mut previous: Option<&Node> = None;
+    for node in nodes {
+        let text = match node {
             Node::Emphasis(n) => node_text(&n.values),
             Node::Strong(n) => node_text(&n.values),
             Node::Delete(n) => node_text(&n.values),
             Node::Link(n) => node_text(&n.values),
             Node::LinkRef(n) => node_text(&n.values),
             Node::Fragment(n) => node_text(&n.values),
+            Node::Heading(n) => node_text(&n.values),
+            Node::List(n) => node_text(&n.values),
+            Node::Blockquote(n) => node_text(&n.values),
+            Node::TableCell(n) => node_text(&n.values),
             Node::Text(n) => n.value.clone(),
             Node::Image(n) => n.alt.clone(),
             Node::Break(_) => " ".to_string(),
             Node::Html(n) if n.value.starts_with("<br") => " ".to_string(),
-            Node::Html(_) | Node::FootnoteRef(_) => String::new(),
+            Node::Html(_) | Node::FootnoteRef(_) | Node::TableAlign(_) => continue,
             other => other.value(),
-        })
-        .collect()
+        };
+        if let Some(previous) = previous
+            && !out.is_empty()
+            && !text.is_empty()
+        {
+            out.push_str(separator(previous, node));
+        }
+        out.push_str(&text);
+        previous = Some(node);
+    }
+    out
+}
+
+/// What belongs between the text of two sibling nodes.
+fn separator(previous: &Node, next: &Node) -> &'static str {
+    if let (Node::TableCell(a), Node::TableCell(b)) = (previous, next)
+        && a.row == b.row
+    {
+        return " | ";
+    }
+    // Paragraphs leave no node of their own, only a blank line between them.
+    let apart = matches!(
+        (previous.position(), next.position()),
+        (Some(a), Some(b)) if b.start.line > a.end.line + 1
+    );
+    if apart || is_block(previous) || is_block(next) {
+        "\n"
+    } else {
+        ""
+    }
+}
+
+fn is_block(node: &Node) -> bool {
+    matches!(
+        node,
+        Node::Heading(_)
+            | Node::List(_)
+            | Node::Blockquote(_)
+            | Node::TableCell(_)
+            | Node::Code(_)
+            | Node::Math(_)
+    )
 }
 
 /// The items of a list and of the lists nested in it, in reading order.

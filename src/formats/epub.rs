@@ -4,6 +4,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::converter::{ConvertOptions, Converter};
+use crate::document::destination;
 use crate::document::{Block, Document};
 use crate::error::{Error, Result};
 use crate::formats::media::{MediaWriter, is_image_name, resolve_archive_path};
@@ -159,7 +160,7 @@ fn extract_markdown_images(
             if let Ok(mut file) = archive.by_name(&full) {
                 let mut data = Vec::new();
                 if file.read_to_end(&mut data).is_ok() {
-                    replaced = media.save(&full, &data);
+                    replaced = media.save(&full, &data).map(|path| destination(&path));
                 }
             }
         }

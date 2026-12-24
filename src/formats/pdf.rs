@@ -85,15 +85,17 @@ impl Converter for PdfConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
-        build_document(input, options)?.write_markdown(writer)
+        build_document(input, options, false)?.write_markdown(writer)
     }
 
     fn document(&self, input: &[u8], options: &ConvertOptions) -> Option<Result<MdDocument>> {
-        Some(build_document(input, options))
+        Some(build_document(input, options, true))
     }
 }
 
-fn build_document(input: &[u8], options: &ConvertOptions) -> Result<MdDocument> {
+/// With `every_page`, a document without any text still gets its pages and
+/// images, rather than the one note that says so.
+fn build_document(input: &[u8], options: &ConvertOptions, every_page: bool) -> Result<MdDocument> {
     let mut doc = Document::load_mem(input).map_err(err)?;
     if doc.is_encrypted() {
         doc.decrypt("")
@@ -155,7 +157,8 @@ fn build_document(input: &[u8], options: &ConvertOptions) -> Result<MdDocument> 
     let any_image = wanted().any(|p| !p.content.images.is_empty());
     // The fallback describes the whole document. With `--pages` the caller
     // asked for specific pages, so each keeps its marker even when blank.
-    if options.pages.is_none() && !any_text && !(any_image && cfg!(feature = "ocr")) {
+    if !every_page && options.pages.is_none() && !any_text && !(any_image && cfg!(feature = "ocr"))
+    {
         let mut doc = MdDocument::new();
         doc.push(MdBlock::emphasized(
             "PDF contains no extractable text (may be scanned/image-based)",
@@ -275,7 +278,7 @@ fn save_image(
     let img = image::extract(doc, id)?;
     let name = format!("page{page}-img{}.{}", index + 1, img.ext);
     std::fs::write(dir.join(&name), &img.data).ok()?;
-    Some(crate::formats::media::md_path(&link_dir.join(&name)))
+    Some(crate::formats::media::link_path(&link_dir.join(&name)))
 }
 
 #[cfg(feature = "ocr")]

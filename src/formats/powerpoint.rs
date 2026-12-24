@@ -50,24 +50,7 @@ fn build_document(input: &[u8], options: &ConvertOptions) -> Result<Document> {
         message: e.to_string(),
     })?;
 
-    let mut slide_names: Vec<String> = Vec::new();
-    for i in 0..archive.len() {
-        if let Ok(entry) = archive.by_index(i) {
-            let Ok(name) = entry.name().map(|n| n.into_owned()) else {
-                continue;
-            };
-            if name.starts_with("ppt/slides/slide") && name.ends_with(".xml") {
-                slide_names.push(name);
-            }
-        }
-    }
-
-    slide_names.sort_by_key(|name| {
-        name.trim_start_matches("ppt/slides/slide")
-            .trim_end_matches(".xml")
-            .parse::<u32>()
-            .unwrap_or(0)
-    });
+    let slide_names = slide_names(&mut archive);
 
     options.check_pages("powerpoint", "slide", slide_names.len())?;
 
@@ -191,6 +174,63 @@ fn build_document(input: &[u8], options: &ConvertOptions) -> Result<Document> {
     }
 
     Ok(doc)
+}
+
+/// The slide parts in the order the deck shows them. A deck without a readable
+/// slide list falls back to the numbers in the part names.
+fn slide_names(archive: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Vec<String> {
+    let listed = listed_slide_names(archive);
+    if !listed.is_empty() {
+        return listed;
+    }
+    let mut names: Vec<String> = archive
+        .file_names()
+        .filter_map(|name| name.ok().map(|name| name.into_owned()))
+        .filter(|name| name.starts_with("ppt/slides/slide") && name.ends_with(".xml"))
+        .collect();
+    names.sort_by_key(|name| {
+        name.trim_start_matches("ppt/slides/slide")
+            .trim_end_matches(".xml")
+            .parse::<u32>()
+            .unwrap_or(0)
+    });
+    names
+}
+
+/// The parts that `p:sldIdLst` of the presentation refers to, in its order.
+fn listed_slide_names(archive: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Vec<String> {
+    let (Ok(presentation), Ok(rels)) = (
+        read_entry(archive, "ppt/presentation.xml"),
+        read_entry(archive, "ppt/_rels/presentation.xml.rels"),
+    ) else {
+        return Vec::new();
+    };
+    let rels = parse_relationships(&rels);
+    let mut names = Vec::new();
+    let mut reader = Reader::from_str(&presentation);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e))
+                if local_name(e.name().as_ref()) == "sldId" =>
+            {
+                // `r:id` names the relationship; the plain `id` is only a number.
+                let target = e
+                    .attributes()
+                    .flatten()
+                    .find(|a| a.key.as_ref().ends_with(":id"))
+                    .and_then(|a| rels.get::<str>(&a.value));
+                if let Some(target) = target {
+                    let name = resolve_archive_path("ppt/", target);
+                    if archive.index_for_name(&name).is_some() {
+                        names.push(name);
+                    }
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    names
 }
 
 /// The notes part of a slide: the one its relationships name, else the

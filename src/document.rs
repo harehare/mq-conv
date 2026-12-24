@@ -544,7 +544,7 @@ fn code_span(code: &str) -> String {
 }
 
 /// A link target; wrapped in `<>` when it holds spaces or parentheses.
-fn destination(url: &str) -> String {
+pub(crate) fn destination(url: &str) -> String {
     if url.contains([' ', '(', ')']) {
         format!("<{}>", url.replace('<', "%3C").replace('>', "%3E"))
     } else {

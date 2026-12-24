@@ -256,18 +256,18 @@ fn convert_bytes(
     };
     #[cfg(feature = "blocks")]
     if matches!(args.to, Some(ToArg::Blocks)) {
-        let converter =
-            resolve_converter(detected, &args.ocr_lang).map_err(|e| miette::miette!("{e}"))?;
+        // Markdown input has the format of the DOCX writer, which the blocks
+        // do not need: the build may not even have it.
+        let bytes = if detected == Format::MarkdownDocx {
+            mq_conv::blocks::convert_markdown(filename, input)
+        } else {
+            let converter =
+                resolve_converter(detected, &args.ocr_lang).map_err(|e| miette::miette!("{e}"))?;
+            mq_conv::blocks::convert(converter.as_ref(), detected, filename, input, &options)
+        };
         return Ok(Converted {
             front_matter: String::new(),
-            bytes: mq_conv::blocks::convert(
-                converter.as_ref(),
-                detected,
-                filename,
-                input,
-                &options,
-            )
-            .map_err(|e| miette::miette!("{e}"))?,
+            bytes: bytes.map_err(|e| miette::miette!("{e}"))?,
             extension: "json",
             is_text: true,
         });

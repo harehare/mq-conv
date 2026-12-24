@@ -1,6 +1,7 @@
 use std::io::Write;
 
 use crate::converter::{ConvertOptions, Converter};
+use crate::document::destination;
 use crate::document::{Block, Document};
 use crate::error::{Error, Result};
 use crate::formats::media::MediaWriter;
@@ -221,7 +222,7 @@ fn resolve_images(
         if let (Some(media), Some(record), Some(n)) = (media.as_deref_mut(), record, index) {
             let name = format!("mobi-image-{n:05}.{}", image_extension(record.content));
             if let Some(path) = media.save(&name, record.content) {
-                out.push_str(&format!("![]({path})"));
+                out.push_str(&format!("![]({})", destination(&path)));
             }
         }
         rest = &rest[digits_at + len + 1..];

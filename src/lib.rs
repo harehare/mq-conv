@@ -1,3 +1,5 @@
+#[cfg(feature = "blocks")]
+pub mod blocks;
 pub mod budget;
 pub mod converter;
 pub mod detect;

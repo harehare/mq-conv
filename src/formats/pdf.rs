@@ -85,117 +85,135 @@ impl Converter for PdfConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
-        let mut doc = Document::load_mem(input).map_err(err)?;
-        if doc.is_encrypted() {
-            doc.decrypt("")
-                .map_err(|_| err("PDF is encrypted and requires a password"))?;
-        }
-
-        let pages: Vec<(u32, ObjectId)> = doc.get_pages().into_iter().collect();
-        let fonts: FontCache = Default::default();
-
-        // `--pages` limits what is rendered, not what is analysed: heading
-        // levels and running headers come from statistics over the whole
-        // document, so a page converts the same with or without the option.
-        let selected = |number: u32| options.is_selected(number);
-        options.check_pages("pdf", "page", pages.len())?;
-
-        // Phase 1: per-page extraction (parallel, failures isolated per page).
-        let prepared: Vec<Option<Prepared>> = par_map(&pages, |&(number, id)| {
-            let content = extract_page(&doc, id, &fonts);
-            let words = build_words(&content.glyphs, &content.links);
-            Prepared {
-                number,
-                content,
-                words,
-            }
-        });
-
-        // Document-wide statistics.
-        let word_sets: Vec<&[Word]> = prepared
-            .iter()
-            .flatten()
-            .map(|p| p.words.as_slice())
-            .collect();
-        let (body_size, heading_sizes) = layout::compute_body_and_headings(&word_sets);
-        let mut edge_texts = std::collections::HashSet::new();
-        if word_sets.len() >= 3 {
-            let mut counts: HashMap<String, usize> = HashMap::new();
-            for p in prepared.iter().flatten() {
-                for k in edge_keys(&p.words, p.content.height) {
-                    *counts.entry(k).or_default() += 1;
-                }
-            }
-            // Running heads are often chapter-specific, so a modest absolute
-            // repeat count is enough for large documents.
-            let threshold = (word_sets.len() * 6 / 10).clamp(3, 6);
-            edge_texts = counts
-                .into_iter()
-                .filter(|&(_, n)| n >= threshold)
-                .map(|(k, _)| k)
-                .collect();
-        }
-        let stats = DocStats {
-            body_size,
-            heading_sizes,
-            edge_texts,
-        };
-
-        let wanted = || prepared.iter().flatten().filter(|p| selected(p.number));
-        let any_text = wanted().any(|p| !p.words.is_empty());
-        let any_image = wanted().any(|p| !p.content.images.is_empty());
-        // The fallback describes the whole document. With `--pages` the caller
-        // asked for specific pages, so each keeps its marker even when blank.
-        if options.pages.is_none() && !any_text && !(any_image && cfg!(feature = "ocr")) {
-            let mut doc = MdDocument::new();
-            doc.push(MdBlock::emphasized(
-                "PDF contains no extractable text (may be scanned/image-based)",
-            ));
-            return doc.write_markdown(writer);
-        }
-
-        // Phase 2: layout + rendering (parallel).
-        let image_dir = options.image_dir.as_deref();
-        if let Some(dir) = image_dir {
-            std::fs::create_dir_all(dir)?;
-        }
-        let mut rendered: Vec<Option<Vec<MdBlock>>> = par_map(&prepared, |p| match p {
-            Some(p) if selected(p.number) => render_page(&doc, p, &stats, options),
-            _ => Vec::new(),
-        });
-
-        // Bookmarks tell the headings and their depth better than font sizes do.
-        let bookmarks = outline::read(&doc);
-        if !bookmarks.is_empty() {
-            for ((number, _), blocks) in pages.iter().zip(rendered.iter_mut()) {
-                if let Some(blocks) = blocks {
-                    outline::apply(blocks, &bookmarks, *number);
-                }
-            }
-        }
-
-        let mut pages_doc = MdDocument::new();
-        for (i, (page, blocks)) in pages.iter().zip(rendered).enumerate() {
-            if !selected(page.0) {
-                continue;
-            }
-            pages_doc.push(MdBlock::Markdown(format!(
-                "{PAGE_MARKER_PREFIX}{}{PAGE_MARKER_SUFFIX}",
-                page.0
-            )));
-            match blocks {
-                Some(blocks) if prepared[i].is_some() => pages_doc.extend(blocks),
-                _ => pages_doc.push(MdBlock::Markdown("<!-- page extraction failed -->".into())),
-            }
-        }
-
-        let body_title = body_leading_heading(&pages_doc.blocks);
-        let meta = read_metadata(&doc);
-        let mut out = MdDocument::new();
-        out.extend(metadata_blocks(&meta, body_title.as_deref()));
-        out.extend(pages_doc.blocks);
-        out.write_markdown(writer)
+        build_document(input, options, false)?.write_markdown(writer)
     }
+
+    fn document(&self, input: &[u8], options: &ConvertOptions) -> Option<Result<MdDocument>> {
+        Some(build_document(input, options, true))
+    }
+}
+
+/// With `every_page`, a document without any text still gets its pages and
+/// images, rather than the one note that says so.
+fn build_document(input: &[u8], options: &ConvertOptions, every_page: bool) -> Result<MdDocument> {
+    let mut doc = Document::load_mem(input).map_err(err)?;
+    if doc.is_encrypted() {
+        doc.decrypt("")
+            .map_err(|_| err("PDF is encrypted and requires a password"))?;
+    }
+
+    let pages: Vec<(u32, ObjectId)> = doc.get_pages().into_iter().collect();
+    let fonts: FontCache = Default::default();
+
+    // `--pages` limits what is rendered, not what is analysed: heading
+    // levels and running headers come from statistics over the whole
+    // document, so a page converts the same with or without the option.
+    let selected = |number: u32| options.is_selected(number);
+    options.check_pages("pdf", "page", pages.len())?;
+
+    // Phase 1: per-page extraction (parallel, failures isolated per page).
+    let prepared: Vec<Option<Prepared>> = par_map(&pages, |&(number, id)| {
+        let content = extract_page(&doc, id, &fonts);
+        let words = build_words(&content.glyphs, &content.links);
+        Prepared {
+            number,
+            content,
+            words,
+        }
+    });
+
+    // Document-wide statistics.
+    let word_sets: Vec<&[Word]> = prepared
+        .iter()
+        .flatten()
+        .map(|p| p.words.as_slice())
+        .collect();
+    let (body_size, heading_sizes) = layout::compute_body_and_headings(&word_sets);
+    let mut edge_texts = std::collections::HashSet::new();
+    if word_sets.len() >= 3 {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for p in prepared.iter().flatten() {
+            for k in edge_keys(&p.words, p.content.height) {
+                *counts.entry(k).or_default() += 1;
+            }
+        }
+        // Running heads are often chapter-specific, so a modest absolute
+        // repeat count is enough for large documents.
+        let threshold = (word_sets.len() * 6 / 10).clamp(3, 6);
+        edge_texts = counts
+            .into_iter()
+            .filter(|&(_, n)| n >= threshold)
+            .map(|(k, _)| k)
+            .collect();
+    }
+    let stats = DocStats {
+        body_size,
+        heading_sizes,
+        edge_texts,
+    };
+
+    let wanted = || prepared.iter().flatten().filter(|p| selected(p.number));
+    let any_text = wanted().any(|p| !p.words.is_empty());
+    let any_image = wanted().any(|p| !p.content.images.is_empty());
+    // The fallback describes the whole document. With `--pages` the caller
+    // asked for specific pages, so each keeps its marker even when blank.
+    if !every_page && options.pages.is_none() && !any_text && !(any_image && cfg!(feature = "ocr"))
+    {
+        let mut doc = MdDocument::new();
+        doc.push(MdBlock::emphasized(
+            "PDF contains no extractable text (may be scanned/image-based)",
+        ));
+        return Ok(doc);
+    }
+
+    // Phase 2: layout + rendering (parallel).
+    let image_dir = options.image_dir.as_deref();
+    if let Some(dir) = image_dir {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut rendered: Vec<Option<Vec<MdBlock>>> = par_map(&prepared, |p| match p {
+        Some(p) if selected(p.number) => render_page(&doc, p, &stats, options),
+        _ => Vec::new(),
+    });
+
+    // Bookmarks tell the headings and their depth better than font sizes do.
+    let bookmarks = outline::read(&doc);
+    if !bookmarks.is_empty() {
+        for ((number, _), blocks) in pages.iter().zip(rendered.iter_mut()) {
+            if let Some(blocks) = blocks {
+                outline::apply(blocks, &bookmarks, *number);
+            }
+        }
+    }
+
+    let mut pages_doc = MdDocument::new();
+    for (i, (page, blocks)) in pages.iter().zip(rendered).enumerate() {
+        if !selected(page.0) {
+            continue;
+        }
+        pages_doc.push(MdBlock::Page(Some(crate::document::Page {
+            number: page.0,
+            name: None,
+            size: prepared[i]
+                .as_ref()
+                .map(|p| [p.content.width, p.content.height]),
+        })));
+        pages_doc.push(MdBlock::Markdown(format!(
+            "{PAGE_MARKER_PREFIX}{}{PAGE_MARKER_SUFFIX}",
+            page.0
+        )));
+        match blocks {
+            Some(blocks) if prepared[i].is_some() => pages_doc.extend(blocks),
+            _ => pages_doc.push(MdBlock::Markdown("<!-- page extraction failed -->".into())),
+        }
+    }
+
+    let body_title = body_leading_heading(&pages_doc.blocks);
+    let meta = read_metadata(&doc);
+    let mut out = MdDocument::new();
+    out.extend(metadata_blocks(&meta, body_title.as_deref()));
+    out.extend(pages_doc.blocks);
+    Ok(out)
 }
 
 fn render_page(
@@ -210,7 +228,7 @@ fn render_page(
     // Image blocks are not text: a scanned page that only yielded images still
     // needs OCR, and keeps its image links next to the recognised text.
     #[cfg(feature = "ocr")]
-    let ocr_text = (!blocks.iter().any(|b| !matches!(b, Block::Image(_))))
+    let ocr_text = (!blocks.iter().any(|(b, _)| !matches!(b, Block::Image(_))))
         .then(|| ocr_page(doc, p, options))
         .flatten();
     #[cfg(not(feature = "ocr"))]
@@ -260,7 +278,7 @@ fn save_image(
     let img = image::extract(doc, id)?;
     let name = format!("page{page}-img{}.{}", index + 1, img.ext);
     std::fs::write(dir.join(&name), &img.data).ok()?;
-    Some(crate::formats::media::md_path(&link_dir.join(&name)))
+    Some(crate::formats::media::link_path(&link_dir.join(&name)))
 }
 
 #[cfg(feature = "ocr")]
@@ -392,7 +410,10 @@ fn is_page_marker(block: &MdBlock) -> bool {
 
 /// The title of the first block after the page markers, when it is a level 1 heading.
 fn body_leading_heading(blocks: &[MdBlock]) -> Option<String> {
-    match blocks.iter().find(|b| !is_page_marker(b))? {
+    match blocks
+        .iter()
+        .find(|b| !is_page_marker(b) && !matches!(b, MdBlock::Page(_) | MdBlock::Position(_)))?
+    {
         MdBlock::Heading { level: 1, content } => Some(plain_text(content).trim().to_string()),
         _ => None,
     }

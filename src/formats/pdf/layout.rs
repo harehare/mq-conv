@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use super::content::{ImagePlacement, LinkRect, PageContent, STYLE_BOLD, STYLE_MONO};
 use super::table::{Table, aligned_tables, ruled_tables};
 use super::words::{Line, Word, build_lines, inline, plain, text_width};
-use crate::document::{self as doc, Inline};
+use crate::document::{self as doc, BBox, Inline};
 
 pub enum Block {
     Heading(u8, Vec<Inline>),
@@ -205,7 +205,7 @@ fn xy_cut(
 enum Entry {
     Line { line: Line, leaf_right: f32 },
     Table(usize),
-    Image(usize),
+    Image(usize, BBox),
 }
 
 fn is_sentence_end(s: &str) -> bool {
@@ -342,7 +342,7 @@ pub fn layout_page(
     words: Vec<Word>,
     stats: &DocStats,
     with_images: bool,
-) -> Vec<Block> {
+) -> Vec<(Block, BBox)> {
     let words = strip_edges(words, page.height, &stats.edge_texts);
 
     let (mut tables, mut consumed) = ruled_tables(&words, &page.rules);
@@ -456,7 +456,11 @@ pub fn layout_page(
             .iter()
             .filter_map(|&i| match items[i].kind {
                 Kind::Table(t) => Some((items[i].y0, Entry::Table(t))),
-                Kind::Image(m) => Some((items[i].y0, Entry::Image(m))),
+                Kind::Image(m) => {
+                    let item = &items[i];
+                    let bbox = [item.x0, item.y0, item.x1, item.y1];
+                    Some((item.y0, Entry::Image(m, bbox)))
+                }
                 Kind::Word(_) => None,
             })
             .collect();
@@ -478,9 +482,9 @@ pub fn layout_page(
 
 /// The builder emits `Block::Table(vec![])` placeholders carrying the table
 /// index in a single cell; swap them for the real rows.
-fn attach_tables(blocks: &mut [Block], tables: Vec<Table>) {
+fn attach_tables(blocks: &mut [(Block, BBox)], tables: Vec<Table>) {
     let mut tables: Vec<Option<Table>> = tables.into_iter().map(Some).collect();
-    for b in blocks.iter_mut() {
+    for (b, bbox) in blocks.iter_mut() {
         if let Block::Table(rows) = b
             && let Some(idx) = rows
                 .first()
@@ -488,9 +492,25 @@ fn attach_tables(blocks: &mut [Block], tables: Vec<Table>) {
                 .and_then(|c| c.parse::<usize>().ok())
             && let Some(t) = tables.get_mut(idx).and_then(Option::take)
         {
+            *bbox = [t.x0, t.y0, t.x1, t.y1];
             *rows = t.rows;
         }
     }
+}
+
+/// The rectangle around `lines`, with the same ascent and descent as XY-cut.
+fn bounds(lines: &[Line]) -> BBox {
+    lines.iter().fold(
+        [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+        |[x0, y0, x1, y1], l| {
+            [
+                x0.min(l.x0),
+                y0.min(l.y - 0.85 * l.size),
+                x1.max(l.x1),
+                y1.max(l.y + 0.25 * l.size),
+            ]
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +525,7 @@ enum Cur {
         number: Option<usize>,
         lines: Vec<Line>,
         text_x0: f32,
+        marker_x0: f32,
     },
     Code(Vec<Line>),
     Head {
@@ -517,7 +538,7 @@ struct Builder<'a> {
     stats: &'a DocStats,
     links: &'a [LinkRect],
     pitch: f32,
-    out: Vec<Block>,
+    out: Vec<(Block, BBox)>,
     cur: Cur,
     list_base: Option<f32>,
 }
@@ -573,24 +594,28 @@ impl<'a> Builder<'a> {
                 if single_bold {
                     let level = (self.stats.heading_sizes.len() as u8 + 1).clamp(2, 6);
                     let text = self.join(&lines, false);
-                    self.out.push(Block::Heading(level, text));
+                    self.out.push((Block::Heading(level, text), bounds(&lines)));
                 } else {
                     let text = self.join(&lines, true);
-                    self.out.push(Block::Paragraph(text));
+                    self.out.push((Block::Paragraph(text), bounds(&lines)));
                 }
             }
             Cur::Item {
                 level,
                 number,
                 lines,
+                marker_x0,
                 ..
             } => {
                 let text = self.join(&lines, true);
-                self.out.push(Block::ListItem {
+                let mut bbox = bounds(&lines);
+                bbox[0] = bbox[0].min(marker_x0);
+                let item = Block::ListItem {
                     level,
                     number,
                     text,
-                });
+                };
+                self.out.push((item, bbox));
             }
             Cur::Code(lines) => {
                 let min_x = lines.iter().map(|l| l.x0).fold(f32::MAX, f32::min);
@@ -612,11 +637,11 @@ impl<'a> Builder<'a> {
                         s
                     })
                     .collect();
-                self.out.push(Block::Code(rows));
+                self.out.push((Block::Code(rows), bounds(&lines)));
             }
             Cur::Head { level, lines } => {
                 let text = self.join(&lines, false);
-                self.out.push(Block::Heading(level, text));
+                self.out.push((Block::Heading(level, text), bounds(&lines)));
             }
         }
     }
@@ -642,19 +667,21 @@ impl<'a> Builder<'a> {
         false
     }
 
-    fn run(mut self, entries: &[Entry]) -> Vec<Block> {
+    fn run(mut self, entries: &[Entry]) -> Vec<(Block, BBox)> {
         let mut prev: Option<&Line> = None;
         for e in entries {
             match e {
                 Entry::Table(i) => {
                     self.flush();
                     prev = None;
-                    self.out.push(Block::Table(vec![vec![i.to_string()]]));
+                    // `attach_tables` fills in the rows and the rectangle.
+                    let table = Block::Table(vec![vec![i.to_string()]]);
+                    self.out.push((table, BBox::default()));
                 }
-                Entry::Image(i) => {
+                Entry::Image(i, bbox) => {
                     self.flush();
                     prev = None;
-                    self.out.push(Block::Image(*i));
+                    self.out.push((Block::Image(*i), *bbox));
                 }
                 Entry::Line {
                     line: l,
@@ -676,11 +703,12 @@ impl<'a> Builder<'a> {
         if let Some(entry) = collapse_leader(l) {
             self.flush();
             let text = self.join(std::slice::from_ref(&entry), true);
-            self.out.push(Block::ListItem {
+            let item = Block::ListItem {
                 level: 0,
                 number: None,
                 text,
-            });
+            };
+            self.out.push((item, bounds(std::slice::from_ref(&entry))));
             return;
         }
         if all_style(l, STYLE_MONO) {
@@ -725,6 +753,7 @@ impl<'a> Builder<'a> {
                 number: marker.and_then(|m| m.trim_end_matches('.').parse().ok()),
                 lines: vec![item],
                 text_x0,
+                marker_x0: l.x0,
             };
             return;
         }
@@ -750,25 +779,30 @@ impl<'a> Builder<'a> {
 /// The shared blocks for a page. `image` turns an image index into its block,
 /// or nothing when the image was not saved.
 pub fn into_document_blocks(
-    blocks: Vec<Block>,
+    blocks: Vec<(Block, BBox)>,
     mut image: impl FnMut(usize) -> Option<doc::Block>,
 ) -> Vec<doc::Block> {
-    let mut out = doc::Builder::default();
-    for block in blocks {
-        match block {
-            Block::Heading(level, content) => out.push(doc::Block::Heading { level, content }),
-            Block::Paragraph(content) => out.push(doc::Block::Paragraph(content)),
+    let mut out = Vec::new();
+    let mut items: Vec<(doc::FlatItem, BBox)> = Vec::new();
+    for (block, bbox) in blocks {
+        let block = match block {
             Block::ListItem {
                 level,
-                number: Some(n),
+                number,
                 text,
-            } => out.numbered_item(level as usize, n, text),
-            Block::ListItem {
-                level,
-                number: None,
-                text,
-            } => out.item(level as usize, false, text),
-            Block::Code(lines) => out.push(doc::Block::Code {
+            } => {
+                let item = doc::FlatItem {
+                    depth: level as usize,
+                    ordered: number.is_some(),
+                    number,
+                    content: text,
+                };
+                items.push((item, bbox));
+                continue;
+            }
+            Block::Heading(level, content) => Some(doc::Block::Heading { level, content }),
+            Block::Paragraph(content) => Some(doc::Block::Paragraph(content)),
+            Block::Code(lines) => Some(doc::Block::Code {
                 lang: None,
                 text: lines.join("\n"),
             }),
@@ -777,14 +811,43 @@ pub fn into_document_blocks(
                     .into_iter()
                     .map(|r| r.into_iter().map(|c| c.replace('\n', " ")).collect())
                     .collect();
-                out.push(doc::Block::text_table(&rows));
+                Some(doc::Block::text_table(&rows))
             }
-            Block::Image(i) => {
-                if let Some(block) = image(i) {
-                    out.push(block);
-                }
-            }
+            Block::Image(i) => image(i),
+        };
+        if let Some(block) = block {
+            push_lists(&mut out, std::mem::take(&mut items));
+            out.push(doc::Block::Position(bbox));
+            out.push(block);
         }
     }
-    out.finish().blocks
+    push_lists(&mut out, items);
+    out
+}
+
+/// Turns a run of list items into lists, each placed around its own items.
+fn push_lists(out: &mut Vec<doc::Block>, items: Vec<(doc::FlatItem, BBox)>) {
+    let (items, boxes): (Vec<_>, Vec<_>) = items.into_iter().unzip();
+    let mut boxes = boxes.into_iter();
+    for list in doc::Block::lists(items) {
+        let count = item_count(&list);
+        let union = boxes.by_ref().take(count).reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        });
+        out.extend(union.map(doc::Block::Position));
+        out.push(list);
+    }
+}
+
+/// The number of flat items a list was built from: one paragraph each.
+fn item_count(block: &doc::Block) -> usize {
+    match block {
+        doc::Block::List { items, .. } => items.iter().flatten().map(item_count).sum(),
+        _ => 1,
+    }
 }

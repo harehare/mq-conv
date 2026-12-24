@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://conv.mqlang.org/book/reference/blocks.schema.json",
+  "title": "mq-conv blocks, version 1",
+  "type": "object",
+  "required": ["schema_version", "source", "page_unit", "pages", "blocks"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "source": {
+      "type": "object",
+      "required": ["file", "format"],
+      "properties": {
+        "file": { "type": ["string", "null"], "description": "File name, null for stdin." },
+        "format": { "type": "string", "description": "The input format, such as pdf or markdown." }
+      }
+    },
+    "page_unit": { "enum": ["page", "slide", "sheet", "chapter", null] },
+    "pages": {
+      "type": "array",
+      "description": "The pages that were converted.",
+      "items": {
+        "type": "object",
+        "required": ["number"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string", "description": "Sheet name." },
+          "width": { "type": "number", "description": "PDF points." },
+          "height": { "type": "number", "description": "PDF points." }
+        }
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "text"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "heading, paragraph, list, table, code, quote, footnote, image, html or rule; more may be added."
+          },
+          "text": { "type": "string" },
+          "page": { "type": "integer", "minimum": 1 },
+          "bbox": {
+            "type": "array",
+            "description": "[x0, y0, x1, y1] in PDF points from the top-left corner of the page.",
+            "items": { "type": "number" },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "level": { "type": "integer", "minimum": 1, "maximum": 6 },
+          "ordered": { "type": "boolean" },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["depth", "text"],
+              "properties": {
+                "depth": { "type": "integer", "minimum": 0 },
+                "text": { "type": "string" }
+              }
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": { "type": "array", "items": { "type": "string" } }
+          },
+          "lang": { "type": "string" },
+          "label": { "type": "string" },
+          "url": { "type": "string" }
+        }
+      }
+    }
+  }
+}

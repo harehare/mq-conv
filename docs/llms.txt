@@ -1,6 +1,6 @@
 # mq-conv
 
-> mq-conv converts PDFs, Office docs and other formats into structure-preserving Markdown, locally and offline, as a single binary. Built to feed mq (https://mqlang.org/). Supports layout-aware PDF parsing, token budgeting (--max-tokens, --cursor), page selection (--pages), built-in mq queries (-q), YAML front matter (--front-matter), image extraction, OCR and writing any input as docx/HTML/LaTeX/EPUB/PDF (--to).
+> mq-conv converts PDFs, Office docs and other formats into structure-preserving Markdown, locally and offline, as a single binary. Built to feed mq (https://mqlang.org/). Supports layout-aware PDF parsing, token budgeting (--max-tokens, --cursor), page selection (--pages), built-in mq queries (-q), YAML front matter (--front-matter), image extraction, OCR and writing any input as docx/HTML/LaTeX/EPUB/PDF (--to), typed JSON blocks with page numbers (--to blocks).
 
 ## Docs
 

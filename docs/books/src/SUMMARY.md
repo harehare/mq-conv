@@ -13,6 +13,7 @@
   - [Images and OCR](guide/images-ocr.md)
   - [Front Matter](guide/front-matter.md)
   - [Other Output Formats](guide/markdown-out.md)
+  - [Structured Blocks (JSON)](guide/blocks.md)
   - [How Conversion Works](guide/how-it-works.md)
 - [Reference](reference/index.md)
   - [CLI](reference/cli.md)

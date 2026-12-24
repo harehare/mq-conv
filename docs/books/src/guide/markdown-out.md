@@ -16,4 +16,4 @@ mq-conv document.md --output-dir ./out
 mq-conv document.md --to html
 ```
 
-Targets: `html`, `text`, `latex`, `rst`, `asciidoc`, `org`, `epub`, `json` (AST), `docx` and `pdf`. `--to` cannot be combined with `-q`.
+Targets: `html`, `text`, `latex`, `rst`, `asciidoc`, `org`, `epub`, `json` (AST), `docx` and `pdf`. For typed blocks with page numbers, see [`--to blocks`](blocks.md), which reads the source document. `--to` cannot be combined with `-q`.

@@ -39,13 +39,13 @@ impl MediaWriter {
         Self::new(dir, link_dir).ok()
     }
 
-    /// Markdown path of `hint` if it was already saved by this writer.
+    /// Link path of `hint` if it was already saved by this writer.
     pub fn saved_path(&self, hint: &str) -> Option<&str> {
         self.saved.get(hint).map(String::as_str)
     }
 
     /// Save `data` under a sanitised, unique version of `hint`'s file name and
-    /// return the Markdown-ready path of the written file.
+    /// return the link path of the written file.
     pub fn save(&mut self, hint: &str, data: &[u8]) -> Option<String> {
         let base = hint.rsplit(['/', '\\']).next().unwrap_or(hint);
         let clean: String = base
@@ -74,14 +74,12 @@ impl MediaWriter {
             name = format!("{stem}-{n}{ext}");
         }
         std::fs::write(self.dir.join(&name), data).ok()?;
-        let link = md_path(&self.link_dir.join(&name));
+        let link = link_path(&self.link_dir.join(&name));
         self.saved.insert(hint.to_string(), link.clone());
         Some(link)
     }
 }
 
-/// Path as written in Markdown: forward slashes, angle-bracketed when it
-/// contains characters that would end the link destination.
 /// A byte count such as `1.5 MB`.
 pub fn format_size(bytes: u64) -> String {
     const KB: u64 = 1024;
@@ -99,13 +97,10 @@ pub fn format_size(bytes: u64) -> String {
     }
 }
 
-pub fn md_path(path: &Path) -> String {
-    let s = path.to_string_lossy().replace('\\', "/");
-    if s.contains([' ', '(', ')']) {
-        format!("<{s}>")
-    } else {
-        s
-    }
+/// Path as a link target: forward slashes, without Markdown quoting, which
+/// [`crate::document::destination`] adds where Markdown is written.
+pub fn link_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// `target` as a path relative to the directory `from`, so a file saved in
@@ -216,7 +211,7 @@ pub fn parse_relationships(xml: &str) -> HashMap<String, String> {
 }
 
 /// Extract every image referenced by `rels` (relationship id → target) from a
-/// zip archive into `dir`. Returns relationship id → Markdown path.
+/// zip archive into `dir`. Returns relationship id → link path.
 #[cfg(any(feature = "word", feature = "powerpoint"))]
 pub fn extract_related_images(
     archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
@@ -308,9 +303,9 @@ mod tests {
     }
 
     #[test]
-    fn md_path_quotes_paths_with_spaces() {
-        assert_eq!(md_path(Path::new("a/b.png")), "a/b.png");
-        assert_eq!(md_path(Path::new("my dir/b.png")), "<my dir/b.png>");
+    fn link_path_leaves_quoting_to_the_writer() {
+        assert_eq!(link_path(Path::new("a/b.png")), "a/b.png");
+        assert_eq!(link_path(Path::new("my dir/b.png")), "my dir/b.png");
     }
 
     #[test]

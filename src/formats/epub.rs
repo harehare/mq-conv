@@ -4,6 +4,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::converter::{ConvertOptions, Converter};
+use crate::document::destination;
 use crate::document::{Block, Document};
 use crate::error::{Error, Result};
 use crate::formats::media::{MediaWriter, is_image_name, resolve_archive_path};
@@ -31,84 +32,97 @@ impl Converter for EpubConverter {
         writer: &mut dyn Write,
         options: &ConvertOptions,
     ) -> Result<()> {
-        let mut media = MediaWriter::from_options(options);
-        zipguard::check(input, "epub")?;
-        let cursor = Cursor::new(input);
-        let mut archive = zip::ZipArchive::new(cursor).map_err(|e| Error::Conversion {
-            format: "epub",
-            message: e.to_string(),
-        })?;
-
-        // Find the OPF file path from container.xml
-        let opf_path = find_opf_path(&mut archive)?;
-
-        // Parse the OPF for metadata and spine order
-        let opf_content = read_entry(&mut archive, &opf_path)?;
-        let (metadata, spine_items) = parse_opf(&opf_content)?;
-
-        // Resolve the base directory of the OPF file
-        let opf_dir = if let Some(pos) = opf_path.rfind('/') {
-            &opf_path[..=pos]
-        } else {
-            ""
-        };
-
-        // Chapters are the spine items that yield text, numbered in reading
-        // order. Numbering comes from the text alone (never from image
-        // extraction), so a chapter keeps its number under any option.
-        let mut chapters: Vec<(String, String)> = Vec::new();
-        for item_path in &spine_items {
-            let full_path = if let Some(stripped) = item_path.strip_prefix('/') {
-                stripped.to_string()
-            } else {
-                format!("{opf_dir}{item_path}")
-            };
-            if let Ok(html_content) = read_entry(&mut archive, &full_path) {
-                let text = html_to_markdown(&html_content);
-                if !text.trim().is_empty() {
-                    chapters.push((full_path, text));
-                }
-            }
-        }
-        options.check_pages("epub", "chapter", chapters.len())?;
-
-        let mut doc = Document::new();
-        doc.push(Block::heading(
-            1,
-            metadata.title.as_deref().unwrap_or("EPUB"),
-        ));
-        for (label, value) in [
-            ("Author", &metadata.author),
-            ("Language", &metadata.language),
-            ("Publisher", &metadata.publisher),
-            ("Date", &metadata.date),
-        ] {
-            if let Some(value) = value {
-                doc.push(Block::field(label, value));
-            }
-        }
-        if let Some(description) = &metadata.description {
-            doc.push(Block::Quote(vec![Block::paragraph(description.as_str())]));
-        }
-
-        for (idx, (full_path, text)) in chapters.iter().enumerate() {
-            // Unselected chapters are skipped before any image is extracted.
-            if !options.is_selected(idx as u32 + 1) {
-                continue;
-            }
-            let text = match media.as_mut() {
-                Some(m) => {
-                    let chapter_dir = full_path.rsplit_once('/').map_or("", |(d, _)| d);
-                    extract_markdown_images(text, chapter_dir, &mut archive, m)
-                }
-                None => text.clone(),
-            };
-            doc.push(Block::Rule);
-            doc.push(Block::Markdown(text));
-        }
-
-        doc.write_markdown(writer)
+        build_document(input, options)?.write_markdown(writer)
     }
+
+    fn document(&self, input: &[u8], options: &ConvertOptions) -> Option<Result<Document>> {
+        Some(build_document(input, options))
+    }
+}
+
+fn build_document(input: &[u8], options: &ConvertOptions) -> Result<Document> {
+    let mut media = MediaWriter::from_options(options);
+    zipguard::check(input, "epub")?;
+    let cursor = Cursor::new(input);
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| Error::Conversion {
+        format: "epub",
+        message: e.to_string(),
+    })?;
+
+    // Find the OPF file path from container.xml
+    let opf_path = find_opf_path(&mut archive)?;
+
+    // Parse the OPF for metadata and spine order
+    let opf_content = read_entry(&mut archive, &opf_path)?;
+    let (metadata, spine_items) = parse_opf(&opf_content)?;
+
+    // Resolve the base directory of the OPF file
+    let opf_dir = if let Some(pos) = opf_path.rfind('/') {
+        &opf_path[..=pos]
+    } else {
+        ""
+    };
+
+    // Chapters are the spine items that yield text, numbered in reading
+    // order. Numbering comes from the text alone (never from image
+    // extraction), so a chapter keeps its number under any option.
+    let mut chapters: Vec<(String, String)> = Vec::new();
+    for item_path in &spine_items {
+        let full_path = if let Some(stripped) = item_path.strip_prefix('/') {
+            stripped.to_string()
+        } else {
+            format!("{opf_dir}{item_path}")
+        };
+        if let Ok(html_content) = read_entry(&mut archive, &full_path) {
+            let text = html_to_markdown(&html_content);
+            if !text.trim().is_empty() {
+                chapters.push((full_path, text));
+            }
+        }
+    }
+    options.check_pages("epub", "chapter", chapters.len())?;
+
+    let mut doc = Document::new();
+    doc.push(Block::heading(
+        1,
+        metadata.title.as_deref().unwrap_or("EPUB"),
+    ));
+    for (label, value) in [
+        ("Author", &metadata.author),
+        ("Language", &metadata.language),
+        ("Publisher", &metadata.publisher),
+        ("Date", &metadata.date),
+    ] {
+        if let Some(value) = value {
+            doc.push(Block::field(label, value));
+        }
+    }
+    if let Some(description) = &metadata.description {
+        doc.push(Block::Quote(vec![Block::paragraph(description.as_str())]));
+    }
+
+    for (idx, (full_path, text)) in chapters.iter().enumerate() {
+        // Unselected chapters are skipped before any image is extracted.
+        if !options.is_selected(idx as u32 + 1) {
+            continue;
+        }
+        let text = match media.as_mut() {
+            Some(m) => {
+                let chapter_dir = full_path.rsplit_once('/').map_or("", |(d, _)| d);
+                extract_markdown_images(text, chapter_dir, &mut archive, m)
+            }
+            None => text.clone(),
+        };
+        doc.push(Block::Rule);
+        doc.push(Block::Page(Some(crate::document::Page {
+            number: idx as u32 + 1,
+            name: None,
+            size: None,
+        })));
+        doc.push(Block::Markdown(text));
+    }
+
+    Ok(doc)
 }
 
 /// Copy images referenced by `![alt](relative/path)` out of the archive and
@@ -146,7 +160,7 @@ fn extract_markdown_images(
             if let Ok(mut file) = archive.by_name(&full) {
                 let mut data = Vec::new();
                 if file.read_to_end(&mut data).is_ok() {
-                    replaced = media.save(&full, &data);
+                    replaced = media.save(&full, &data).map(|path| destination(&path));
                 }
             }
         }

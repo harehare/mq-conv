@@ -44,6 +44,20 @@ fn token_budget_rejects_binary_docx_output() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn image_links_with_spaces_are_quoted_once() {
+    let dir = scratch("image-spaces");
+    std::fs::write(dir.join("report.docx"), docx_with_image()).unwrap();
+
+    let out = run(&dir, &["report.docx", "--extract-images", "report images"]);
+    let markdown = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        markdown.contains("](<report images/image1.png>)"),
+        "{markdown}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 fn docx_with_image() -> Vec<u8> {
     let document = r#"<?xml version="1.0" encoding="UTF-8"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -291,5 +305,237 @@ fn front_matter_carries_metadata_into_every_output() {
     assert!(!other.status.success());
     std::fs::write(dir.join("b.md"), "# B\n").unwrap();
     assert!(!run(&dir, &["b.md", "--front-matter"]).status.success());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn blocks_of(dir: &Path, args: &[&str]) -> serde_json::Value {
+    let out = run(dir, args);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn zip_of(entries: &[(&str, String)]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, data) in entries {
+        zip.start_file(*name, opts).unwrap();
+        zip.write_all(data.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn blocks_of_markdown_are_typed_and_have_no_page() {
+    let dir = scratch("blocks-markdown");
+    let markdown = "# Title\n\nSome *styled* text\nover two lines.\n\n- a\n  - b\n\n\
+                    | h | i |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn x() {}\n```\n";
+    std::fs::write(dir.join("in.md"), markdown).unwrap();
+
+    let json = blocks_of(&dir, &["in.md", "--to", "blocks"]);
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["source"]["format"], "markdown");
+    assert!(json["page_unit"].is_null());
+    assert_eq!(
+        json["blocks"],
+        serde_json::json!([
+            { "type": "heading", "text": "Title", "level": 1 },
+            { "type": "paragraph", "text": "Some styled text\nover two lines." },
+            { "type": "list", "text": "a\nb", "ordered": false,
+              "items": [{ "depth": 0, "text": "a" }, { "depth": 1, "text": "b" }] },
+            { "type": "table", "text": "h | i\n1 | 2", "rows": [["h", "i"], ["1", "2"]] },
+            { "type": "code", "text": "fn x() {}", "lang": "rust" },
+        ])
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn blocks_keep_slide_numbers_of_the_deck() {
+    let dir = scratch("blocks-pptx");
+    let slide = |text: &str| {
+        format!(
+            r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:txBody>
+<a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#
+        )
+    };
+    let deck = zip_of(&[
+        ("ppt/slides/slide1.xml", slide("one")),
+        ("ppt/slides/slide2.xml", slide("two")),
+        ("ppt/slides/slide3.xml", slide("three")),
+    ]);
+    std::fs::write(dir.join("deck.pptx"), deck).unwrap();
+
+    let json = blocks_of(&dir, &["deck.pptx", "--to", "blocks", "--pages", "2-"]);
+    assert_eq!(json["page_unit"], "slide");
+    assert_eq!(
+        json["pages"],
+        serde_json::json!([{ "number": 2 }, { "number": 3 }])
+    );
+    let blocks = json["blocks"].as_array().unwrap();
+    // The rule that separates slides in Markdown is not a block.
+    assert!(blocks.iter().all(|b| b["type"] != "rule"), "{json}");
+    let pages: Vec<_> = blocks
+        .iter()
+        .map(|b| (b["text"].as_str().unwrap(), b["page"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        pages,
+        [("Slide 2", 2), ("two", 2), ("Slide 3", 3), ("three", 3)]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn blocks_of_a_pdf_are_placed_on_their_page() {
+    let dir = scratch("blocks-pdf");
+    let pdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pdf/sample_ja.pdf");
+
+    let json = blocks_of(&dir, &[pdf.to_str().unwrap(), "--to", "blocks"]);
+    assert_eq!(json["page_unit"], "page");
+    assert_eq!(
+        json["pages"],
+        serde_json::json!([{ "number": 1, "width": 400.0, "height": 300.0 }])
+    );
+    let body = json["blocks"].as_array().unwrap().last().unwrap();
+    assert_eq!(body["page"], 1);
+    let bbox: Vec<f64> = body["bbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    assert!(bbox[0] < bbox[2] && bbox[1] < bbox[3], "{bbox:?}");
+    // The title and metadata come from the file, not from a page.
+    assert!(json["blocks"][0].get("page").is_none(), "{json}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn blocks_reject_a_token_budget() {
+    let dir = scratch("blocks-budget");
+    std::fs::write(dir.join("in.md"), "# T\n").unwrap();
+    let out = run(&dir, &["in.md", "--to", "blocks", "--max-tokens", "10"]);
+    assert!(!out.status.success());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn blocks_keep_the_paragraphs_of_nested_markdown_apart() {
+    let dir = scratch("blocks-nested");
+    let markdown = "> First *one*.\n>\n> Second.\n\nx[^1]\n\n[^1]: One.\n\n    Two.\n\n\
+                    - p1\n\n  p2\n- q\n\n+ other\n\n> # H\n> t\n> - a\n> - b\n";
+    std::fs::write(dir.join("in.md"), markdown).unwrap();
+
+    let json = blocks_of(&dir, &["in.md", "--to", "blocks"]);
+    let texts: Vec<_> = json["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "First one.\nSecond.",
+            "x",
+            "One.\nTwo.",
+            "p1\np2\nq",
+            "other",
+            "H\nt\na\nb"
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn blocks_follow_the_slide_order_of_the_presentation() {
+    let dir = scratch("blocks-reordered");
+    let slide = |text: &str| {
+        format!(
+            r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:txBody>
+<a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#
+        )
+    };
+    let presentation = r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst>
+<p:sldId id="258" r:id="rId3"/><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>"#;
+    let rels = r#"<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/>
+<Relationship Id="rId3" Target="/ppt/slides/slide3.xml"/></Relationships>"#;
+    let deck = zip_of(&[
+        ("ppt/presentation.xml", presentation.to_string()),
+        ("ppt/_rels/presentation.xml.rels", rels.to_string()),
+        ("ppt/slides/slide1.xml", slide("one")),
+        ("ppt/slides/slide3.xml", slide("three")),
+    ]);
+    std::fs::write(dir.join("deck.pptx"), deck).unwrap();
+
+    let json = blocks_of(&dir, &["deck.pptx", "--to", "blocks", "--pages", "1"]);
+    assert_eq!(json["pages"], serde_json::json!([{ "number": 1 }]));
+    assert_eq!(json["blocks"][1]["text"], "three", "{json}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Pages that each show one image and hold no text.
+fn scanned_pdf(pages: usize) -> Vec<u8> {
+    use lopdf::{Document, Object, Stream, dictionary};
+
+    let mut doc = Document::with_version("1.5");
+    let tree = doc.new_object_id();
+    let image = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Image", "Width" => 16, "Height" => 16,
+            "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8,
+        },
+        vec![0; 16 * 16],
+    ));
+    let content = doc.add_object(Stream::new(
+        dictionary! {},
+        b"q 200 0 0 200 0 0 cm /Im0 Do Q".to_vec(),
+    ));
+    let kids: Vec<Object> = (0..pages)
+        .map(|_| {
+            doc.add_object(dictionary! {
+                "Type" => "Page", "Parent" => tree, "Contents" => content,
+                "MediaBox" => vec![0.into(), 0.into(), 200.into(), 200.into()],
+                "Resources" => dictionary! { "XObject" => dictionary! { "Im0" => image } },
+            })
+            .into()
+        })
+        .collect();
+    let count = kids.len() as i64;
+    doc.objects.insert(
+        tree,
+        dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count }.into(),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => tree });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn blocks_of_a_scan_list_every_page_and_link_its_images() {
+    let dir = scratch("blocks-scan");
+    std::fs::write(dir.join("scan.pdf"), scanned_pdf(3)).unwrap();
+
+    let json = blocks_of(&dir, &["scan.pdf", "--to", "blocks"]);
+    assert_eq!(json["pages"].as_array().unwrap().len(), 3, "{json}");
+
+    let args = ["scan.pdf", "--extract-images", "report images"];
+    let json = blocks_of(&dir, &[&args[..], &["--to", "blocks"]].concat());
+    let urls: Vec<_> = json["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["type"] == "image")
+        .map(|b| b["url"].as_str().unwrap())
+        .collect();
+    assert_eq!(urls.len(), 3, "{json}");
+    assert_eq!(urls[0], "report images/page1-img1.png");
+    assert!(dir.join(urls[0]).is_file());
     std::fs::remove_dir_all(&dir).unwrap();
 }

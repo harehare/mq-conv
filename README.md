@@ -22,6 +22,7 @@
 - [Built-in mq queries](https://conv.mqlang.org/book/guide/queries.html), [token budgeting](https://conv.mqlang.org/book/guide/tokens.html) and [page selection](https://conv.mqlang.org/book/guide/pages.html)
 - [YAML front matter](https://conv.mqlang.org/book/guide/front-matter.html) from document metadata, for RAG and knowledge bases
 - [Image extraction and OCR](https://conv.mqlang.org/book/guide/images-ocr.html), [Any input to docx, HTML, EPUB and more](https://conv.mqlang.org/book/guide/markdown-out.html)
+- [Typed blocks as versioned JSON](https://conv.mqlang.org/book/guide/blocks.html) with page numbers and PDF positions (`--to blocks`)
 - Parallel conversion and per-format [feature flags](https://conv.mqlang.org/book/reference/features.html)
 
 ## Installation
@@ -48,6 +49,7 @@ mq-conv report.pdf -q '.h2'                       # print what an mq query selec
 mq-conv book.pdf --max-tokens 4000                # prompt-sized chunk, with a resume cursor
 mq-conv report.pdf --extract-images ./img         # keep embedded images
 mq-conv report.pdf --front-matter                 # YAML front matter from the metadata
+mq-conv report.pdf --to blocks                    # JSON blocks with page numbers
 mq conv document.docx | mq -A 'section::section("Summary")'   # pipe into mq
 ```
 

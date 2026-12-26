@@ -1845,33 +1845,6 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lopdf"
-version = "0.46.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d43f64cb8c0d673ff84245a6de9e0172c0cc05dc5dd9d263660b5b4a02b6c4ae"
-dependencies = [
- "aes",
- "bitflags 2.13.0",
- "brotli-decompressor",
- "cbc",
- "ecb",
- "encoding_rs",
- "flate2",
- "getrandom",
- "indexmap 2.14.0",
- "itoa",
- "log",
- "md-5",
- "nom 8.0.0",
- "rand",
- "rangemap",
- "sha2",
- "stringprep",
- "thiserror 2.0.21",
- "weezl 0.2.1",
-]
-
-[[package]]
-name = "lopdf"
 version = "0.48.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e32d92ba4102ffe82657c3a174078dac23c6ba3190357ff0dd4e8c10585a3328"
@@ -2055,7 +2028,7 @@ dependencies = [
  "kamadak-exif",
  "leptess",
  "lofty",
- "lopdf 0.46.0",
+ "lopdf",
  "mail-parser",
  "miette",
  "mobi",
@@ -2522,7 +2495,7 @@ dependencies = [
  "flate2",
  "getrandom",
  "glyph-names",
- "lopdf 0.48.0",
+ "lopdf",
  "rust-fontconfig",
  "serde",
  "serde_derive",

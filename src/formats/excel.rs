@@ -227,11 +227,16 @@ fn format_cell(data: &Data) -> String {
             }
         }
         Data::Bool(b) => b.to_string(),
+        Data::DateTime(dt) if dt.is_duration() => {
+            let days = dt.as_f64();
+            let seconds = (days.abs() * 86_400_000.0).round() as u64 / 1000;
+            let sign = if days < 0.0 && seconds > 0 { "-" } else { "" };
+            let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+            format!("{sign}{h:02}:{m:02}:{s:02}")
+        }
         Data::DateTime(dt) => {
             let (y, mo, d, h, m, s, _) = dt.to_ymd_hms_milli();
-            if dt.is_duration() {
-                format!("{h:02}:{m:02}:{s:02}")
-            } else if h == 0 && m == 0 && s == 0 {
+            if h == 0 && m == 0 && s == 0 {
                 format!("{y:04}-{mo:02}-{d:02}")
             } else {
                 format!("{y:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02}")
@@ -257,6 +262,29 @@ mod tests {
         assert_eq!(cell_address((2, 25)), "Z3");
         assert_eq!(cell_address((2, 26)), "AA3");
         assert_eq!(cell_address((0, 27)), "AB1");
+    }
+
+    #[rstest]
+    #[case(0.0, "00:00:00")]
+    #[case(4500.0 / 86400.0, "01:15:00")]
+    #[case(1.0, "24:00:00")]
+    #[case(1.0 + 4500.0 / 86400.0, "25:15:00")]
+    #[case(2.0 + 4500.0 / 86400.0, "49:15:00")]
+    #[case(-1.0 - 4500.0 / 86400.0, "-25:15:00")]
+    #[case(-4500.0 / 86400.0, "-01:15:00")]
+    #[case(0.9994 / 86400.0, "00:00:00")]
+    #[case(0.9996 / 86400.0, "00:00:01")]
+    fn test_format_duration(#[case] days: f64, #[case] expected: &str) {
+        use calamine::{ExcelDateTime, ExcelDateTimeType};
+
+        for is_1904 in [false, true] {
+            let data = Data::DateTime(ExcelDateTime::new(
+                days,
+                ExcelDateTimeType::TimeDelta,
+                is_1904,
+            ));
+            assert_eq!(format_cell(&data), expected);
+        }
     }
 
     #[rstest]

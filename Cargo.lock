@@ -1694,7 +1694,7 @@ checksum = "175937b94f1ce27db0e618ef805462bf96d8b90e02091fdddf48efa6038dd66d"
 dependencies = [
  "leptonica-sys",
  "libc",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -1868,9 +1868,9 @@ checksum = "d4e2a1b977b42ee8b53a2a4adbd1183431c493f1d1960b7ccd893e2f0b9407ba"
 
 [[package]]
 name = "mail-parser"
-version = "1.1.1"
+version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77017f93a46574a425c8d34ebbc751adee3f879dd0d9b02c92b6b3172765b701"
+checksum = "4829854403a7f51f98df2a6d82eb772f808bb5e47b00bf3d553b2bbe85d76475"
 dependencies = [
  "encodify",
  "encoding_rs",
@@ -3161,7 +3161,7 @@ checksum = "1afef49de1749072cc84431d79bcc3dfe6c9bb43d3e722af70efb28f749cf38e"
 dependencies = [
  "leptonica-plumbing",
  "tesseract-sys",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

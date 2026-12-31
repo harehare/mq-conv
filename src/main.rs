@@ -438,6 +438,11 @@ fn main() -> miette::Result<()> {
             "--query works on Markdown output and cannot be combined with --to"
         ));
     }
+    if args.cursor > 0 && args.output_dir.is_some() {
+        return Err(miette::miette!(
+            "--cursor cannot be combined with --output-dir"
+        ));
+    }
     if args.max_tokens.is_some() && args.output_dir.is_some() {
         return Err(miette::miette!(
             "--max-tokens cannot be combined with --output-dir"

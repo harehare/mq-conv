@@ -242,7 +242,7 @@ dependencies = [
  "serde",
  "smallvec",
  "taffy",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
  "tinyvec",
  "unicode-bidi",
  "unicode-normalization",
@@ -857,7 +857,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
  "zip 8.6.0",
 ]
 
@@ -1016,7 +1016,7 @@ dependencies = [
  "log",
  "once_cell",
  "tempfile",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
  "upon",
  "uuid",
  "zip 6.0.0",
@@ -1690,7 +1690,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce7daea415906ceb9a661cb4d3a889573c5a5ec3f9f69e9f677bff8c83b6b440"
 dependencies = [
  "tesseract-plumbing",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -1701,7 +1701,7 @@ checksum = "117fbffaa39b0c84ce96a99bd42cf7e1619a9655d28699e4f1107f48c168bd19"
 dependencies = [
  "leptonica-sys",
  "libc",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -1836,7 +1836,7 @@ dependencies = [
  "rangemap",
  "sha2",
  "stringprep",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
  "weezl 0.2.1",
 ]
 
@@ -2012,7 +2012,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tar",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
  "zip 9.10.1",
 ]
 
@@ -2055,7 +2055,7 @@ dependencies = [
  "smol_str",
  "strsim",
  "thin-vec",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
  "toml",
  "toon-format",
  "unicode-normalization",
@@ -2112,7 +2112,7 @@ dependencies = [
  "smol_str",
  "strsim",
  "thin-vec",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -2608,7 +2608,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -2667,7 +2667,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -3151,7 +3151,7 @@ checksum = "fc95c350ce86ffaaa6b538131cc4aa50c8c63e8ea9b449b8830c8b8bc815fdef"
 dependencies = [
  "leptonica-plumbing",
  "tesseract-sys",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -3193,11 +3193,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.24"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
 dependencies = [
- "thiserror-impl 2.0.24",
+ "thiserror-impl 2.0.27",
 ]
 
 [[package]]
@@ -3213,13 +3213,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.24"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
+checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -3349,7 +3350,7 @@ dependencies = [
  "indexmap 2.14.0",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.27",
 ]
 
 [[package]]

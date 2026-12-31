@@ -149,6 +149,173 @@ fn stderr(out: &Output) -> String {
 }
 
 #[test]
+fn keep_going_stdout_emits_only_successes_in_input_order() {
+    let dir = scratch("keep-going-stdout");
+    std::fs::write(dir.join("first.org"), "* First\n").unwrap();
+    std::fs::write(dir.join("second.org"), "* Second\n").unwrap();
+    std::fs::write(dir.join("bad.unknown"), "Unrecognized input\n").unwrap();
+
+    // Compare bytes against a run containing only the successful inputs. This
+    // also covers the different separator rules for front matter and blocks.
+    for extra in [&[][..], &["--front-matter"][..], &["--to", "blocks"][..]] {
+        let good = run(&dir, &[&["first.org", "second.org"][..], extra].concat());
+        assert!(good.status.success(), "{}", stderr(&good));
+        let mixed = run(
+            &dir,
+            &[
+                &[
+                    "missing-first.org",
+                    "first.org",
+                    "bad.unknown",
+                    "second.org",
+                    "missing-last.org",
+                    "--keep-going",
+                ][..],
+                extra,
+            ]
+            .concat(),
+        );
+        assert!(!mixed.status.success());
+        assert_eq!(mixed.stdout, good.stdout, "{}", stderr(&mixed));
+        let err = stderr(&mixed);
+        let first = err.find("missing-first.org").unwrap();
+        let middle = err.find("bad.unknown").unwrap();
+        let last = err.find("missing-last.org").unwrap();
+        assert!(first < middle && middle < last, "{err}");
+        assert!(err.contains("Could not detect file format"), "{err}");
+        let read_error = std::fs::File::open(dir.join("missing-first.org"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(&read_error), "{err}");
+
+        let all_good = run(
+            &dir,
+            &[&["first.org", "second.org", "--keep-going"][..], extra].concat(),
+        );
+        assert!(all_good.status.success(), "{}", stderr(&all_good));
+        assert_eq!(all_good.stdout, good.stdout);
+        assert!(all_good.stderr.is_empty());
+    }
+
+    let all_bad = run(&dir, &["missing-first.org", "bad.unknown", "--keep-going"]);
+    assert!(!all_bad.status.success());
+    assert!(all_bad.stdout.is_empty());
+    assert!(stderr(&all_bad).contains("missing-first.org"));
+    assert!(stderr(&all_bad).contains("bad.unknown"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn keep_going_output_dir_continues_after_conversion_and_write_errors() {
+    let dir = scratch("keep-going-output-dir");
+    for (name, title) in [
+        ("first.org", "First"),
+        ("blocked.org", "Blocked"),
+        ("last.org", "Last"),
+    ] {
+        std::fs::write(dir.join(name), format!("* {title}\n")).unwrap();
+    }
+    std::fs::write(dir.join("bad.unknown"), "Unrecognized input\n").unwrap();
+    // A directory at the output file's path is a deterministic write error,
+    // including when this test runs as root.
+    std::fs::create_dir_all(dir.join("out/blocked.md")).unwrap();
+
+    let out = run(
+        &dir,
+        &[
+            "first.org",
+            "bad.unknown",
+            "blocked.org",
+            "missing.org",
+            "last.org",
+            "--output-dir",
+            "out",
+            "--keep-going",
+        ],
+    );
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let err = stderr(&out);
+    let convert = err.find("bad.unknown").unwrap();
+    let write = err.find("blocked.org").unwrap();
+    let read = err.find("missing.org").unwrap();
+    assert!(convert < write && write < read, "{err}");
+    assert!(err.contains("Could not detect file format"), "{err}");
+    assert!(err.contains("blocked.md"), "{err}");
+    let write_error = std::fs::write(dir.join("out/blocked.md"), b"")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains(&write_error), "{err}");
+    for name in ["first", "last"] {
+        let good = run(&dir, &[&format!("{name}.org")]);
+        assert!(good.status.success(), "{}", stderr(&good));
+        assert_eq!(
+            std::fs::read(dir.join(format!("out/{name}.md"))).unwrap(),
+            good.stdout
+        );
+    }
+    assert!(!dir.join("out/bad.md").exists());
+    assert!(!dir.join("out/missing.md").exists());
+    assert!(dir.join("out/blocked.md").is_dir());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn default_still_fails_fast_and_keep_going_does_not_swallow_global_errors() {
+    let dir = scratch("keep-going-controls");
+    std::fs::write(dir.join("first.org"), "* First\n").unwrap();
+    std::fs::write(dir.join("last.org"), "* Last\n").unwrap();
+    let files = ["first.org", "missing.org", "last.org", "missing-last.org"];
+    let out = run(&dir, &files);
+    assert!(!out.status.success());
+    assert!(stdout(&out).contains("# First"));
+    assert!(!stdout(&out).contains("# Last"));
+    assert!(stderr(&out).contains("missing.org"));
+    assert!(!stderr(&out).contains("missing-last.org"));
+
+    let out = run(&dir, &[&files[..], &["--output-dir", "out"]].concat());
+    assert!(!out.status.success());
+    assert!(dir.join("out/first.md").is_file());
+    assert!(!dir.join("out/last.md").exists());
+    assert!(!stderr(&out).contains("missing-last.org"));
+
+    // A bad output directory or invalid global argument combination is not a
+    // recoverable per-file failure.
+    std::fs::write(dir.join("not-a-dir"), "file").unwrap();
+    for args in [
+        &["first.org", "last.org", "--output-dir", "not-a-dir"][..],
+        &["first.org", "last.org", "--cursor", "1"][..],
+    ] {
+        let default = run(&dir, args);
+        let kept = run(&dir, &[args, &["--keep-going"]].concat());
+        assert!(!default.status.success());
+        assert_eq!(kept.status, default.status);
+        assert_eq!(kept.stdout, default.stdout);
+        assert_eq!(kept.stderr, default.stderr);
+    }
+
+    let piped = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mq-conv"))
+            .current_dir(&dir)
+            .args(extra)
+            .stdin(std::fs::File::open(dir.join("first.org")).unwrap())
+            .output()
+            .unwrap()
+    };
+    for args in [
+        &["--format", "org"][..],
+        &["--format", "org", "--max-input-size", "1"][..],
+    ] {
+        let default = piped(args);
+        let kept = piped(&[args, &["--keep-going"]].concat());
+        assert_eq!(kept.status, default.status);
+        assert_eq!(kept.stdout, default.stdout);
+        assert_eq!(kept.stderr, default.stderr);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn query_prints_only_the_matching_nodes() {
     let dir = org_dir("query");
     let all = run(&dir, &["guide.org"]);

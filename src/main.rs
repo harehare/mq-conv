@@ -27,6 +27,10 @@ struct Args {
     #[arg(short, long)]
     output_dir: Option<PathBuf>,
 
+    /// Keep converting other files after a failure and report failed files at the end
+    #[arg(long)]
+    keep_going: bool,
+
     /// Write this format instead of Markdown (any input is converted through Markdown)
     #[arg(long)]
     to: Option<ToArg>,
@@ -409,6 +413,25 @@ fn convert_file(path: &Path, args: &Args) -> miette::Result<Converted> {
         .map_err(|e| miette::miette!("{}: {e}", path.display()))
 }
 
+/// Preserve the default fail-fast behavior unless the caller requests a batch
+/// of all file-level errors, in input order.
+fn converted_or_failure(
+    path: &Path,
+    result: Option<miette::Result<Converted>>,
+    keep_going: bool,
+    failures: &mut Vec<miette::Report>,
+) -> miette::Result<Option<Converted>> {
+    match result.unwrap_or_else(|| Err(miette::miette!("{}: conversion panicked", path.display())))
+    {
+        Ok(converted) => Ok(Some(converted)),
+        Err(error) if keep_going => {
+            failures.push(error);
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn main() -> miette::Result<()> {
     let args = Args::parse();
 
@@ -470,19 +493,33 @@ fn main() -> miette::Result<()> {
     // Files are converted in parallel; results are emitted in input order.
     let results: Vec<Option<miette::Result<Converted>>> =
         par_map(&args.files, |path| convert_file(path, &args));
+    let mut failures = Vec::new();
 
     if let Some(ref output_dir) = args.output_dir {
         fs::create_dir_all(output_dir).into_diagnostic()?;
         for (path, result) in args.files.iter().zip(results) {
-            let converted = result
-                .ok_or_else(|| miette::miette!("{}: conversion panicked", path.display()))??;
+            let Some(converted) =
+                converted_or_failure(path, result, args.keep_going, &mut failures)?
+            else {
+                continue;
+            };
             let out_path = output_dir.join(format!("{}.{}", file_stem(path), converted.extension));
             let bytes = [converted.front_matter.as_bytes(), &converted.bytes].concat();
-            fs::write(&out_path, bytes).into_diagnostic()?;
+            if let Err(error) = fs::write(&out_path, bytes) {
+                if !args.keep_going {
+                    return Err(error).into_diagnostic();
+                }
+                failures.push(miette::miette!(
+                    "{}: could not write {}: {error}",
+                    path.display(),
+                    out_path.display()
+                ));
+            }
         }
     } else {
         let stdout = io::stdout();
         let mut writer = BufWriter::new(stdout.lock());
+        let mut wrote_file = false;
         for (i, (path, result)) in args.files.iter().zip(results).enumerate() {
             // Front matter already opens each document with `---`.
             // JSON documents in a row are a stream that needs no separator.
@@ -490,15 +527,34 @@ fn main() -> miette::Result<()> {
             let separated = !matches!(args.to, Some(ToArg::Blocks));
             #[cfg(not(feature = "blocks"))]
             let separated = true;
-            if i > 0 && separated {
+            // In keep-going mode, separate only files that will be emitted.
+            // Keep the original fail-fast output behavior otherwise.
+            let needs_separator = if args.keep_going {
+                wrote_file && matches!(&result, Some(Ok(_)))
+            } else {
+                i > 0
+            };
+            if needs_separator && separated {
                 let separator = if args.front_matter { "" } else { "\n---\n" };
                 writeln!(writer, "{separator}").into_diagnostic()?;
             }
-            let converted = result
-                .ok_or_else(|| miette::miette!("{}: conversion panicked", path.display()))??;
+            let Some(converted) =
+                converted_or_failure(path, result, args.keep_going, &mut failures)?
+            else {
+                continue;
+            };
             write_budgeted(&converted, &args, &mut writer)?;
+            wrote_file = true;
         }
         writer.flush().into_diagnostic()?;
+    }
+
+    if !failures.is_empty() {
+        eprintln!("Failed files:");
+        for failure in &failures {
+            eprintln!("  {failure}");
+        }
+        return Err(miette::miette!("{} input file(s) failed", failures.len()));
     }
 
     Ok(())

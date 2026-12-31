@@ -45,6 +45,19 @@ fn token_budget_rejects_binary_docx_output() {
 }
 
 #[test]
+fn cursor_rejects_output_dir() {
+    let dir = scratch("cursor-output-dir");
+    std::fs::write(dir.join("guide.org"), "* Title\nSome text.\n").unwrap();
+
+    let out = run(&dir, &["guide.org", "--cursor", "1", "--output-dir", "out"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--cursor"), "{stderr}");
+    assert!(!dir.join("out").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn image_links_with_spaces_are_quoted_once() {
     let dir = scratch("image-spaces");
     std::fs::write(dir.join("report.docx"), docx_with_image()).unwrap();

@@ -10,6 +10,8 @@ Options:
   -f, --format <FORMAT>          Force a specific format instead of auto-detecting
   -o, --output-dir <OUTPUT_DIR>  Output directory for individual output files (one per input file)
       --keep-going               Keep converting other files after a failure and report failed files at the end
+      --quiet                    Hide batch progress without suppressing errors
+      --verbose                  Log each file conversion to stderr
       --to <TO>                  Write this format instead of Markdown (any input is converted through Markdown)
       --ocr-lang <OCR_LANG>      Tesseract language for OCR, e.g. "jpn" or "eng+jpn" [default: eng]
   -q, --query <QUERY>            Run an mq query over the converted Markdown and print its result
@@ -22,6 +24,22 @@ Options:
       --max-input-size <SIZE>    Refuse a larger input file or stdin, e.g. "500M" or "4GiB"; 0 for unlimited [default: 1GiB]
   -h, --help                     Print help
   -V, --version                  Print version
+```
+
+## Batch progress
+
+With multiple inputs and stderr connected to a terminal, mq-conv shows the
+number of finished conversions, the total and the file name. Conversions can
+finish in any order; stdout still follows the order of the input files.
+The counter tracks conversions, not writes to the output directory.
+
+Use `--quiet` to hide progress. Errors, including the `--keep-going` summary,
+are still reported. Use `--verbose` instead to see the outcome of each file
+conversion, even with a single file. Redirecting stderr disables the progress
+counter, but not explicitly requested verbose logs.
+
+```bash
+mq-conv --verbose first.org second.org > combined.md 2> conversion.log
 ```
 
 ## Input size limit

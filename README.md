@@ -59,6 +59,10 @@ are emitted in input order (to stdout or `--output-dir`), failed files and
 their reasons are reported to stderr at the end, and any failure makes the
 command exit non-zero.
 
+For multiple files, mq-conv shows progress on stderr when it is a terminal.
+Use `--quiet` to hide progress or `--verbose` to log each conversion.
+Neither option changes the converted output.
+
 ## Documentation
 
 - [Quick Start](https://conv.mqlang.org/book/start/quickstart.html) and [Install](https://conv.mqlang.org/book/start/install.html)

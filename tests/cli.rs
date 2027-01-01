@@ -149,6 +149,109 @@ fn stderr(out: &Output) -> String {
 }
 
 #[test]
+fn quiet_and_verbose_conflict_but_quiet_is_not_query() {
+    let dir = org_dir("verbosity-flags");
+    for flags in [["--quiet", "--verbose"], ["--verbose", "--quiet"]] {
+        let out = run(&dir, &[&["guide.org"][..], &flags].concat());
+        assert!(!out.status.success());
+        let err = stderr(&out);
+        assert!(
+            err.contains("--quiet") && err.contains("--verbose"),
+            "{err}"
+        );
+        assert!(out.stdout.is_empty());
+    }
+
+    // The existing short form -q continues to take a query value.
+    #[cfg(feature = "query")]
+    {
+        let queried = run(&dir, &["guide.org", "--quiet", "-q", ".h2"]);
+        assert!(queried.status.success(), "{}", stderr(&queried));
+        assert_eq!(stdout(&queried), "## Usage\n\n## Install\n");
+        assert!(queried.stderr.is_empty());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn piped_stderr_has_no_progress_and_verbose_preserves_output() {
+    let dir = scratch("verbosity-pipe");
+    std::fs::write(dir.join("first.org"), "* First\n").unwrap();
+    std::fs::write(dir.join("second.org"), "* Second\n").unwrap();
+
+    // Command::output() captures stderr through a pipe, not a terminal.
+    let files = ["first.org", "second.org"];
+    let plain = run(&dir, &files);
+    assert!(plain.status.success(), "{}", stderr(&plain));
+    assert!(plain.stderr.is_empty(), "{}", stderr(&plain));
+    assert!(stdout(&plain).contains("# First") && stdout(&plain).contains("# Second"));
+
+    let quiet = run(&dir, &[&files[..], &["--quiet"]].concat());
+    assert!(quiet.status.success(), "{}", stderr(&quiet));
+    assert!(quiet.stderr.is_empty(), "{}", stderr(&quiet));
+    assert_eq!(quiet.stdout, plain.stdout);
+
+    let verbose = run(&dir, &[&files[..], &["--verbose"]].concat());
+    assert!(verbose.status.success(), "{}", stderr(&verbose));
+    assert_eq!(verbose.stdout, plain.stdout);
+    // Workers may finish in either order. Require exactly one status per file.
+    let statuses = |out: &Output| {
+        let mut lines: Vec<_> = stderr(out).lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let expected = ["first.org converted", "second.org converted"];
+    assert_eq!(statuses(&verbose), expected);
+
+    // Output-directory conversions use the same reporting policy.
+    let args = ["first.org", "second.org", "--output-dir", "out"];
+    let plain = run(&dir, &args);
+    assert!(plain.status.success(), "{}", stderr(&plain));
+    assert!(plain.stderr.is_empty(), "{}", stderr(&plain));
+    let first = std::fs::read(dir.join("out/first.md")).unwrap();
+    let second = std::fs::read(dir.join("out/second.md")).unwrap();
+    let verbose = run(&dir, &[&args[..], &["--verbose"]].concat());
+    assert!(verbose.status.success(), "{}", stderr(&verbose));
+    assert_eq!(verbose.stdout, plain.stdout);
+    assert_eq!(std::fs::read(dir.join("out/first.md")).unwrap(), first);
+    assert_eq!(std::fs::read(dir.join("out/second.md")).unwrap(), second);
+    assert_eq!(statuses(&verbose), expected);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn quiet_preserves_failures_and_verbose_reports_failed_files() {
+    let dir = scratch("verbosity-errors");
+    std::fs::write(dir.join("first.org"), "* First\n").unwrap();
+    let args = ["first.org", "missing.org", "--keep-going"];
+    let plain = run(&dir, &args);
+    assert!(!plain.status.success());
+    assert!(stderr(&plain).contains("missing.org"));
+
+    let quiet = run(&dir, &[&args[..], &["--quiet"]].concat());
+    assert_eq!(quiet.status, plain.status);
+    assert_eq!(quiet.stdout, plain.stdout);
+    assert_eq!(quiet.stderr, plain.stderr);
+
+    let verbose = run(&dir, &[&args[..], &["--verbose"]].concat());
+    assert_eq!(verbose.status, plain.status);
+    assert_eq!(verbose.stdout, plain.stdout);
+    let err = stderr(&verbose);
+    assert!(
+        err.lines()
+            .any(|line| line.contains("first.org") && line.contains("converted")),
+        "{err}"
+    );
+    assert!(
+        err.lines()
+            .any(|line| line.contains("missing.org") && line.contains("failed")),
+        "{err}"
+    );
+    assert!(!err.contains("[1/2]") && !err.contains("[2/2]"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn keep_going_stdout_emits_only_successes_in_input_order() {
     let dir = scratch("keep-going-stdout");
     std::fs::write(dir.join("first.org"), "* First\n").unwrap();

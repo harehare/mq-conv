@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use clap::{Parser, ValueEnum};
 use miette::IntoDiagnostic;
@@ -30,6 +31,14 @@ struct Args {
     /// Keep converting other files after a failure and report failed files at the end
     #[arg(long)]
     keep_going: bool,
+
+    /// Do not show batch progress (errors are still reported)
+    #[arg(long, conflicts_with = "verbose")]
+    quiet: bool,
+
+    /// Report the conversion status of each input file on stderr
+    #[arg(long)]
+    verbose: bool,
 
     /// Write this format instead of Markdown (any input is converted through Markdown)
     #[arg(long)]
@@ -491,8 +500,41 @@ fn main() -> miette::Result<()> {
     }
 
     // Files are converted in parallel; results are emitted in input order.
-    let results: Vec<Option<miette::Result<Converted>>> =
-        par_map(&args.files, |path| convert_file(path, &args));
+    let total = args.files.len();
+    let show_progress = total > 1 && !args.quiet && io::stderr().is_terminal();
+    let completed = Mutex::new(0usize);
+    let report = |path: &Path, success: bool| {
+        if (show_progress || args.verbose)
+            && let Ok(mut done) = completed.lock()
+        {
+            // Count and report under the same lock so parallel completions
+            // cannot produce decreasing counters. Escape control characters
+            // in file names and keep diagnostic I/O separate from conversion.
+            *done += 1;
+            let filename = path.to_string_lossy();
+            let name = filename.escape_debug();
+            let status = if success { "converted" } else { "failed" };
+            let mut stderr = io::stderr().lock();
+            let _ = match (show_progress, args.verbose) {
+                (true, true) => writeln!(stderr, "[{done}/{total}] {name} {status}"),
+                (true, false) => writeln!(stderr, "[{done}/{total}] {name}"),
+                _ => writeln!(stderr, "{name} {status}"),
+            };
+        }
+    };
+    let results: Vec<Option<miette::Result<Converted>>> = par_map(&args.files, |path| {
+        let result = convert_file(path, &args);
+        report(path, result.is_ok());
+        result
+    });
+    // par_map catches panics before the worker can report its completion.
+    if show_progress || args.verbose {
+        for (path, result) in args.files.iter().zip(&results) {
+            if result.is_none() {
+                report(path, false);
+            }
+        }
+    }
     let mut failures = Vec::new();
 
     if let Some(ref output_dir) = args.output_dir {

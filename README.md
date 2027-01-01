@@ -44,6 +44,7 @@ cargo binstall mq-conv   # prebuilt release
 mq-conv report.pdf                                # convert to stdout
 cat notes.org | mq-conv --format org              # stdin
 mq-conv reports/*.pdf --output-dir ./out          # many files, one .md each
+mq-conv reports/*.pdf --keep-going                # keep successful output despite file failures
 mq-conv report.pdf --pages 3-5                    # selected pages only
 mq-conv report.pdf -q '.h2'                       # print what an mq query selects
 mq-conv book.pdf --max-tokens 4000                # prompt-sized chunk, with a resume cursor
@@ -52,6 +53,11 @@ mq-conv report.pdf --front-matter                 # YAML front matter from the m
 mq-conv report.pdf --to blocks                    # JSON blocks with page numbers
 mq conv document.docx | mq -A 'section::section("Summary")'   # pipe into mq
 ```
+
+By default, a failed file stops output. With `--keep-going`, successful files
+are emitted in input order (to stdout or `--output-dir`), failed files and
+their reasons are reported to stderr at the end, and any failure makes the
+command exit non-zero.
 
 ## Documentation
 

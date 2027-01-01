@@ -9,6 +9,7 @@ Arguments:
 Options:
   -f, --format <FORMAT>          Force a specific format instead of auto-detecting
   -o, --output-dir <OUTPUT_DIR>  Output directory for individual output files (one per input file)
+      --keep-going               Keep converting other files after a failure and report failed files at the end
       --to <TO>                  Write this format instead of Markdown (any input is converted through Markdown)
       --ocr-lang <OCR_LANG>      Tesseract language for OCR, e.g. "jpn" or "eng+jpn" [default: eng]
   -q, --query <QUERY>            Run an mq query over the converted Markdown and print its result
